@@ -368,14 +368,30 @@ export function setupPlaybackSpeed() {
     loadedAt = Date.now()
     userChanged = false
     writtenRate = 0
-    // 换视频了，长按那点心气不再适用；这里只停循环，不把旧速度写回去
+    if (verifyTimer !== undefined) {
+      window.clearTimeout(verifyTimer)
+      verifyTimer = undefined
+    }
+
+    // 换视频了（播完自动连播、点开下一个都会走到这里）。`<video>` 换源不会把 `playbackRate`
+    // 归位，不能拿元素上现在的值当新视频的基准——按住时长按循环写上去的那一档会就这么留在
+    // 下一支视频上，松手也回不去（stopHold 会把 holdRate 清掉，keyup 里的还原就失效了）。
+    if (pressActive) {
+      // 方向键还按着：长按接着算在新视频上。基准换成新视频该有的一档（默认速度 / 记住的一档 /
+      // 没有就让元素保持原样），按住期间那一档按设置重算——「禁止长按倍速」钉住的就是这个基准。
+      // 松手时回到新基准，而不是长按那一档。
+      const rate = startRate()
+      if (rate !== null)
+        baseRate = rate
+      if (holdRate !== null)
+        holdRate = holdRateFor(baseRate) ?? holdRate
+      return
+    }
+
     stopHold(false)
     baseRate = video?.playbackRate ?? 0
-
     applyStartRate()
 
-    if (verifyTimer !== undefined)
-      window.clearTimeout(verifyTimer)
     verifyTimer = window.setTimeout(() => {
       verifyTimer = undefined
       // 用户在等待期间自己挑了速度，就不用再替他决定了
@@ -407,20 +423,32 @@ export function setupPlaybackSpeed() {
       applyRate(holdRate)
   }
 
+  /**
+   * 按住期间要维持的那一档：配了长按速度就用它；开了「禁止长按倍速」就钉在基准上
+   * （禁用优先于长按速度：这个开关的意思是「按住时不许加速」，配了速度也一样，
+   * 宁可钉住也不能让 B 站自己的 3x 过去）；两样都没有就是 null，交给 B 站自己的长按。
+   */
+  function holdRateFor(base: number): number | null {
+    const configured = parsePlaybackRate(settings.value.videoPageLongPressPlaybackRate)
+    const disabled = settings.value.videoPageDisableLongPressSpeedUp
+    if (configured === null && !disabled)
+      return null
+
+    return disabled ? base : (configured ?? base)
+  }
+
   /** 判定成长按：把配置的那一档按住不放。 */
   function beginHold() {
     holdDelayTimer = undefined
     if (!pressActive || !video)
       return
 
-    const configured = parsePlaybackRate(settings.value.videoPageLongPressPlaybackRate)
-    const disabled = settings.value.videoPageDisableLongPressSpeedUp
+    const rate = holdRateFor(baseRate)
     // 没配长按速度又没禁用：那是 B 站自己的长按倍速，不动它
-    if (configured === null && !disabled)
+    if (rate === null)
       return
 
-    // 禁用优先于长按速度：这个开关的意思是「按住时不许加速」，配了速度也一样
-    holdRate = disabled ? baseRate : (configured ?? baseRate)
+    holdRate = rate
     holdLoop()
     holdTimer = window.setInterval(holdLoop, HOLD_INTERVAL)
   }
@@ -461,6 +489,11 @@ export function setupPlaybackSpeed() {
 
   function handleKeyDown(event: KeyboardEvent) {
     if (isEditable(event))
+      return
+
+    // 带修饰键的按键属于别的组合快捷键（Ctrl+C 复制、Ctrl+Z 撤销、Alt+方向键这些），
+    // 单键的快捷键一律不接：不拦的话在页面上复制一下就会顺手把速度改了
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
       return
 
     if (event.key === 'ArrowRight') {

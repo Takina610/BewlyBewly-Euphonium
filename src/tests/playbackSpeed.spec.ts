@@ -81,6 +81,11 @@ function press(key: string) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
 }
 
+/** 带修饰键的一击：Ctrl+C、Alt+方向键这些都是别的快捷键。 */
+function pressWith(key: string, init: KeyboardEventInit) {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }))
+}
+
 function release(key: string) {
   window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }))
 }
@@ -404,6 +409,75 @@ it('undoes the long-press speed if the player writes it back after release', asy
   expect(video.playbackRate).toBe(1.25)
 })
 
+it('does not leave the long-press speed on the next video', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '0.75'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+  video.playbackRate = 1
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(video.playbackRate).toBe(0.75)
+
+  // 视频播完，自动连播把下一支挂上来：换源不会把 playbackRate 归位，元素上还是长按那一档
+  video.dispatchEvent(new Event('loadedmetadata'))
+  release('ArrowRight')
+
+  // 松手要回到长按之前那一档，而不是把长按那一档留给下一支视频
+  expect(video.playbackRate).toBe(1)
+})
+
+it('does not remember the long-press speed a video change brings along', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '3'
+  settings.value.videoPageRememberPlaybackRate = true
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 1.25
+  video.dispatchEvent(new Event('ratechange'))
+  expect(lastPlaybackRate.value).toBe(1.25)
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(video.playbackRate).toBe(3)
+
+  // 播完自动连播：换的是同一支 <video> 上的源，长按循环写过的那一档还挂在上面，
+  // 方向键也还按着——B 站自己接着写它记着的那一档，但不能让它变成下一支视频的进场速度
+  video.dispatchEvent(new Event('loadedmetadata'))
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 3
+  video.dispatchEvent(new Event('ratechange'))
+
+  release('ArrowRight')
+
+  expect(video.playbackRate).toBe(1.25)
+  expect(lastPlaybackRate.value).toBe(1.25)
+})
+
+it('keeps the long press applying to the video under the key', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '3'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+  video.playbackRate = 1
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(video.playbackRate).toBe(3)
+
+  // 还按着的时候换视频：长按接着算在新视频上，松手才回到新视频的基准速度
+  video.dispatchEvent(new Event('loadedmetadata'))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(video.playbackRate).toBe(3)
+
+  release('ArrowRight')
+  expect(video.playbackRate).toBe(1)
+})
+
 it('lets go the moment the long-press setting changes', async () => {
   ensureStarted()
   settings.value.videoPageLongPressPlaybackRate = '0.75'
@@ -527,6 +601,48 @@ it('does not step several rates for one held key', async () => {
 
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', repeat: true, bubbles: true }))
   expect(video.playbackRate).toBe(1)
+})
+
+it('does not take combination keys for the speed shortcuts', async () => {
+  ensureStarted()
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+
+  // Ctrl+C 复制、Ctrl+X 剪切、Ctrl+Z 撤销：在页面上做这些事不该顺手把速度改了
+  pressWith('c', { ctrlKey: true })
+  expect(video.playbackRate).toBe(1)
+  pressWith('x', { ctrlKey: true })
+  expect(video.playbackRate).toBe(1)
+  pressWith('z', { ctrlKey: true })
+  expect(video.playbackRate).toBe(1)
+
+  // 别的修饰键与别的组合同样不接
+  pressWith('c', { altKey: true })
+  expect(video.playbackRate).toBe(1)
+  pressWith('x', { metaKey: true })
+  expect(video.playbackRate).toBe(1)
+  pressWith('z', { shiftKey: true })
+  expect(video.playbackRate).toBe(1)
+
+  // 单键照旧
+  press('c')
+  expect(video.playbackRate).toBe(1.25)
+})
+
+it('does not start the long press from a modified arrow key', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '0.75'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+
+  // Alt+左右是浏览器自己的前进后退，不是长按倍速
+  pressWith('ArrowRight', { altKey: true })
+  await vi.advanceTimersByTimeAsync(400)
+  expect(video.playbackRate).toBe(1)
+
+  release('ArrowRight')
 })
 
 it('stays quiet about the speed the page opens at', async () => {
