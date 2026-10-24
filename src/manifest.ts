@@ -2,7 +2,7 @@ import fs from 'fs-extra'
 import type { Manifest } from 'webextension-polyfill'
 
 import type PkgType from '../package.json'
-import { isDev, isFirefox, isSafari, port, r } from '../scripts/utils'
+import { isDev, isFirefox, isSafari, r } from '../scripts/utils'
 
 export async function getManifest() {
   const pkg = await fs.readJSON(r('package.json')) as typeof PkgType
@@ -98,8 +98,6 @@ export async function getManifest() {
         js: ['./dist/inject/index.js'],
         run_at: 'document_start',
         all_frames: true,
-        // eslint-disable-next-line ts/ban-ts-comment
-        // @ts-expect-error
         world: 'MAIN',
       },
     ],
@@ -131,16 +129,9 @@ export async function getManifest() {
         // matches: ['./assets/*'],
       },
     ],
-    content_security_policy: isFirefox
-      ? {
-          extension_pages: 'script-src \'self\'; object-src \'self\'',
-        }
-      : {
-          extension_pages: isDev
-          // this is required on dev for Vite script to load
-            ? `script-src 'self' http://localhost:${port}; object-src 'self' http://localhost:${port}`
-            : 'script-src \'self\'; object-src \'self\'',
-        },
+    content_security_policy: {
+      extension_pages: 'script-src \'self\'; object-src \'self\'',
+    },
   }
 
   if (isDev)
@@ -150,7 +141,6 @@ export async function getManifest() {
     manifest.browser_specific_settings = {
       gecko: {
         id: 'bewlybewly-euphonium@takina610.github.io',
-        // @ts-expect-error: Mozilla requires this property, but the linter is unhappy, ignore it for now.
         'data_collection_permissions': {
           'required': ['none'],
         },

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { Ref } from 'vue'
-
 import type { Author } from '~/components/VideoCard/types'
 import { useBewlyApp } from '~/composables/useAppProvider'
+import { FilterType, useFilter } from '~/composables/useFilter'
 import type { GridLayoutType } from '~/logic'
 import { settings } from '~/logic'
 import { currentMomentRules, filterMomentItems } from '~/logic/momentRules'
@@ -42,6 +41,14 @@ const gridClass = computed((): string => {
   return 'grid-one-column'
 })
 
+// 这里全是关注的 UP 主，所以不按关注状态放行
+const filterFunc = useFilter(
+  null,
+  [FilterType.durationStr],
+  [['modules', 'module_dynamic', 'major', 'archive', 'duration_text']],
+)
+const durationFilter = computed(() => settings.value.followingTabFilterByDuration ? filterFunc.value : null)
+
 const videoList = ref<VideoElement[]>([])
 /**
  * Get all livestreaming videos of followed users
@@ -50,7 +57,6 @@ const livePage = ref<number>(1)
 const liveVideoList = ref<LiveVideoElement[]>([])
 const isLoading = ref<boolean>(false)
 const needToLoginFirst = ref<boolean>(false)
-const containerRef = ref<HTMLElement>() as Ref<HTMLElement>
 const offset = ref<string>('')
 const updateBaseline = ref<string>('')
 const noMoreContent = ref<boolean>(false)
@@ -100,9 +106,11 @@ async function getData() {
   isLoading.value = true
 
   try {
+    const lastVideoListLength = videoList.value.length
     // 三轮是为了把首屏填满（每轮拉一页）；而请求失败会把 `noMoreContent` 立起来，
     // 这时继续问下去只是重复失败 —— 之前它会让同一个失败被问三遍、提示也弹三次。
-    for (let i = 0; i < 3 && !noMoreContent.value; i++)
+    // 按时长筛选后剩下的视频可能撑不出滚动条，导致无法触底加载，所以最多再多拉几页
+    for (let i = 0; !noMoreContent.value && (i < 3 || (durationFilter.value && i < 10 && videoList.value.length - lastVideoListLength < 30)); i++)
       await getFollowedUsersVideos()
   }
   finally {
@@ -204,7 +212,8 @@ async function getFollowedUsersVideos() {
 
       // 这一页的动态是扩展自己请求的，页面世界的钩子看不见，过滤在这里做一遍
       filterMomentItems(response.data.items as MomentItem[], currentMomentRules()).forEach((item: MomentItem) => {
-        resData.push(item)
+        if (!durationFilter.value || durationFilter.value(item))
+          resData.push(item)
       })
 
       // when videoList has length property, it means it is the first time to load
@@ -293,7 +302,6 @@ defineExpose({ initData })
     </Empty>
     <div
       v-else
-      ref="containerRef"
       m="b-0 t-0" relative w-full h-full
       :class="gridClass"
     >

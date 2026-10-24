@@ -8,7 +8,7 @@
 
 <p align="center">係咁以執吓你嘅 bilibili 頁面。</p>
 
-<p align="center"><img src="https://img.shields.io/github/v/release/Takina610/BewlyBewly-Euphonium"> <img src="https://img.shields.io/github/languages/code-size/Takina610/BewlyBewly-Euphonium"></p>
+<p align="center"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Takina610/BewlyBewly-Euphonium"> <img alt="GitHub code size in bytes" src="https://img.shields.io/github/languages/code-size/Takina610/BewlyBewly-Euphonium"></p>
 
 ## 單撈
 

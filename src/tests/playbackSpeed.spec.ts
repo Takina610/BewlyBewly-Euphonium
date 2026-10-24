@@ -26,6 +26,21 @@ vi.mock('webextension-polyfill', () => {
 })
 
 /**
+ * 新版 jsdom 不再随 playbackRate 赋值派发 ratechange，真实浏览器会派发；模块里「记住速度」「倍速提示」
+ * 都挂在这个事件上，这里把浏览器的行为补回来，好让赋值与真实页面上一样带上事件。
+ */
+{
+  const native = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate')!
+  Object.defineProperty(HTMLMediaElement.prototype, 'playbackRate', {
+    get: native.get,
+    set(rate: number) {
+      native.set!.call(this, rate)
+      this.dispatchEvent(new Event('ratechange'))
+    },
+  })
+}
+
+/**
  * The speed settings are written against the player's real markup: the button's list is
  * `.bpx-player-ctrl-playbackrate-menu` with one `li` per speed, and the video lives in
  * `#bilibili-player`. What is checked here is that the three settings land where the user expects —
@@ -90,8 +105,10 @@ function release(key: string) {
   window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }))
 }
 
+// vitest 5 起每次重装假时钟都会清掉已注册的定时器；只装一次，模块自注册的扫描才能跨测试存活
+vi.useFakeTimers()
+
 beforeEach(() => {
-  vi.useFakeTimers()
   settings.value.videoPageDefaultPlaybackRate = ''
   settings.value.videoPageLongPressPlaybackRate = ''
   settings.value.videoPagePlaybackRateList = ''

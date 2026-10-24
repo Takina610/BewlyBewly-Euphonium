@@ -63,7 +63,7 @@ export function matchesKeywords(matcher: KeywordMatcher | null | undefined, text
   if (isEmptyMatcher(matcher))
     return false
 
-  const value = String(text == null ? '' : text)
+  const value = String(text ?? '')
   if (!value)
     return false
 

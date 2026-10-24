@@ -309,6 +309,8 @@ settings:
     username_or_mid: Username / MID
 
   following_tab_show_livestreaming_videos: Show Live-streaming videos in the "Following" tab
+  following_tab_filter_by_duration: Filter by duration in the "Following" tab
+  following_tab_filter_by_duration_desc: Uses the "Filter by duration" setting from "For you" Recommendation Filters, which must be enabled first.
 
   use_search_page_mode: Use search page mode on homepage
   settings_shared_with_the_search_page: Settings shared with the search page
@@ -437,7 +439,9 @@ settings:
   group_player: Player
   comment_settings: Comments
   block_comment_section: Hide the comment section
-  show_comment_ip_location: Show IP location
+  show_comment_ip_location: Show IP location of comments
+  show_comment_ip_location_desc: Only shown for comments that bilibili returns an IP location for, which may not happen when you're not logged in.
+
   show_comment_gender: Show gender
   comment_translate: Comment translation
   group_user_pages: Top bar and space pages

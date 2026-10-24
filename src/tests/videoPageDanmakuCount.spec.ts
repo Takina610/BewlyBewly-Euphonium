@@ -74,8 +74,10 @@ function infoBar(): HTMLElement {
   return document.querySelector('.bpx-player-video-info') as HTMLElement
 }
 
+// vitest 5 起每次重装假时钟都会清掉已注册的定时器；只装一次，模块自注册的扫描才能跨测试存活
+vi.useFakeTimers()
+
 beforeEach(() => {
-  vi.useFakeTimers()
   settings.value.videoPageShowLoadedDanmakuCount = true
   document.body.innerHTML = ''
 })

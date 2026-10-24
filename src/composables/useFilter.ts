@@ -8,13 +8,17 @@ export enum FilterType {
   viewCount,
   viewCountStr,
   duration,
+  durationStr,
   title,
   user,
   likeViewRatio, // 添加新的过滤类型
 }
 
+type FilterFunc = (item: any, keyPath: string[], filterValue: any) => boolean
+type ItemFilter = (item: object) => boolean
+
 type FuncMap = { [key in FilterType]: {
-  func: Function
+  func: FilterFunc
   enabledKey: string
   valueKey: string
 } }
@@ -35,7 +39,7 @@ type KeyPath = Array<string>[]
  * what lets the trending tab filter by the home feed's thresholds without owning any of them.
  */
 export function useFilter(
-  isFollowedKeyPath: string[],
+  isFollowedKeyPath: string[] | null,
   filterOpt: FilterType[],
   keyList: KeyPath,
   enableOverride: Partial<Record<FilterType, boolean>> = {},
@@ -77,6 +81,24 @@ export function useFilter(
 
     const numericValue = Number(value)
     return !Number.isNaN(numericValue) && numericValue > filterValue
+  }
+
+  /**
+   * Compares a duration string with a filter value in seconds.
+   * @param item - The object to compare.
+   * @param keyPath - The path to the property in the object.
+   * @param filterValue - The value in seconds to compare against.
+   * @returns `true` if the duration is greater than the filter value or cannot be parsed, `false` otherwise.
+   */
+  function compareDurationString(item: any, keyPath: string[], filterValue: number) {
+    const value = get(item, keyPath)
+
+    // for example: `04:32`, `1:02:03`
+    if (typeof value !== 'string' || !/^\d+(?::\d+){1,2}$/.test(value))
+      return true
+
+    const seconds = value.split(':').reduce((acc, part) => acc * 60 + Number(part), 0)
+    return seconds > filterValue
   }
 
   // #region filter by title
@@ -165,6 +187,11 @@ export function useFilter(
       enabledKey: 'enableFilterByDuration',
       valueKey: 'filterByDuration',
     },
+    [FilterType.durationStr]: {
+      func: compareDurationString,
+      enabledKey: 'enableFilterByDuration',
+      valueKey: 'filterByDuration',
+    },
     [FilterType.viewCountStr]: {
       func: compareNumberString,
       enabledKey: 'enableFilterByViewCount',
@@ -210,7 +237,7 @@ export function useFilter(
    */
   const switchKeys = filterOpt.map(type => enabledKeyOverride[type] ?? funcMap[type].enabledKey).filter(Boolean)
 
-  const filter = ref<Function | null>(null)
+  const filter = ref<ItemFilter | null>(null)
 
   watch(() => [
     settings.value.filterOutVerticalVideos,
@@ -238,10 +265,10 @@ export function useFilter(
     deep: true,
   })
 
-  function factoryFilter(funcMap: FuncMap, filterOpt: FilterType[], keyList: KeyPath): Function {
+  function factoryFilter(funcMap: FuncMap, filterOpt: FilterType[], keyList: KeyPath): ItemFilter {
     interface FuncParams {
       keyPath: string[]
-      func: Function
+      func: FilterFunc
       value?: number | string
     }
 
@@ -278,6 +305,8 @@ export function useFilter(
   }
 
   function isAllowedContent(item: any): boolean {
+    if (!isFollowedKeyPath)
+      return false
     if (settings.value.recommendationMode === 'web') {
       const isFollowed = get(item, isFollowedKeyPath)
       return isFollowed && settings.value.disableFilterForFollowedUser

@@ -189,6 +189,7 @@ export interface Settings {
   trendingFilterLikeViewRatio: boolean
 
   followingTabShowLivestreamingVideos: boolean
+  followingTabFilterByDuration: boolean
 
   homePageTabVisibilityList: { page: HomeSubPage, visible: boolean }[]
   alwaysShowTabsOnHomePage: boolean
@@ -437,6 +438,7 @@ export const originalSettings: Settings = {
   trendingFilterLikeViewRatio: false,
 
   followingTabShowLivestreamingVideos: false,
+  followingTabFilterByDuration: false,
 
   homePageTabVisibilityList: [],
   alwaysShowTabsOnHomePage: false,

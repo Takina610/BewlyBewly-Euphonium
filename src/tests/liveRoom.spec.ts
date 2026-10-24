@@ -49,8 +49,10 @@ function cleanupStyle(): string {
   return document.querySelector('#bewly-live-cleanup')?.textContent ?? ''
 }
 
+// vitest 5 起每次重装假时钟都会清掉已注册的定时器；只装一次，模块自注册的扫描才能跨测试存活
+vi.useFakeTimers()
+
 beforeEach(() => {
-  vi.useFakeTimers()
   settings.value.liveCleanupItems = []
   settings.value.liveRemoveWatermark = false
   document.body.innerHTML = ''
@@ -74,7 +76,8 @@ it('hides the watermark only when that switch is on', () => {
 
 it('ignores an entry it has no selector for', () => {
   expect(buildLiveCleanupStyle({ items: ['not-a-real-key'], removeWatermark: false }))
-    .not.toContain('not-a-real-key')
+    .not
+    .toContain('not-a-real-key')
 })
 
 it('injects the rules for the overlays that are ticked', async () => {

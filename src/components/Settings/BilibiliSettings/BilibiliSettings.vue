@@ -48,7 +48,7 @@ import SettingsItemGroup from '../components/SettingsItemGroup.vue'
         <SettingsItem :title="$t('settings.block_comment_section')">
           <Radio v-model="settings.blockCommentSection" />
         </SettingsItem>
-        <SettingsItem :title="$t('settings.show_comment_ip_location')">
+        <SettingsItem :title="$t('settings.show_comment_ip_location')" :desc="$t('settings.show_comment_ip_location_desc')">
           <Radio v-model="settings.showCommentIpLocation" />
         </SettingsItem>
         <SettingsItem :title="$t('settings.show_comment_gender')">

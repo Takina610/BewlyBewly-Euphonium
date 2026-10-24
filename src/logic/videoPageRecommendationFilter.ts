@@ -49,6 +49,9 @@ export interface RecommendationCard {
   isFollowed: boolean
 }
 
+/** `useFilter` 出来的那类谓词，喂一张卡、答要不要留。 */
+type CardPredicate = (data: RecommendationCard) => boolean
+
 /**
  * Seconds for an `mm:ss` or `hh:mm:ss` badge, or `null` when there is no badge to read.
  */
@@ -139,8 +142,8 @@ export function readRecommendationCard(card: Element): RecommendationCard {
  */
 export function shouldHideCard(
   data: RecommendationCard,
-  blocklists: Function | null,
-  thresholds: Function | null,
+  blocklists: CardPredicate | null,
+  thresholds: CardPredicate | null,
   numericConditions: boolean,
 ): boolean {
   if (blocklists && !blocklists(data))
@@ -200,8 +203,8 @@ export function shouldHideRailCard(data: RecommendationCard, options: {
   droppedBvids: string[]
   /** 这张卡主链接里的视频号；空串表示它不是投稿视频。 */
   bvid: string
-  blocklists: Function | null
-  thresholds: Function | null
+  blocklists: CardPredicate | null
+  thresholds: CardPredicate | null
   numericConditions: boolean
 }): boolean {
   if (options.isPromotedCard && (options.removePromotedVideos || options.onlyUploaderVideos))

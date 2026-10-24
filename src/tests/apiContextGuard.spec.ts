@@ -33,10 +33,9 @@ let toasts: string[] = []
 let listener: EventListener | undefined
 
 async function loadApi() {
-  const [api, polyfill] = await Promise.all([
-    import('~/utils/api'),
-    import('webextension-polyfill'),
-  ])
+  // 顺序导入：vitest 5 里两个动态导入并发进行时，mock 来不及挂上，真包会被加载
+  const polyfill = await import('webextension-polyfill')
+  const api = await import('~/utils/api')
   return { ...api, browser: polyfill.default as typeof polyfill.default & { runtime: { id?: string } } }
 }
 

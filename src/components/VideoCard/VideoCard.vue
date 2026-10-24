@@ -201,7 +201,7 @@ function handleMoreBtnClick(event: MouseEvent) {
 
   showVideoOptions.value = false
   videoOptionsFloatingStyles.value = {
-    position: 'absolute',
+    position: 'fixed',
     top: 0,
     left: 0,
     transform: `translate(${event.x}px, ${event.y + finalOffsetTop}px)`,
@@ -342,21 +342,25 @@ provide('getVideoType', () => props.type!)
             </div>
 
             <!-- Video preview -->
+            <!-- 容器刻意外扩1px以盖住封面的抗锯齿边；请勿直接换成看似更加合适的clip-path圆角，其在至少macOS上的WebKit和Chromium中都会微量透出封面 -->
             <Transition v-if="!removed && showPreview && showVideoPreview" name="fade">
-              <video
+              <div
                 v-if="previewVideoUrl && isHover"
-                ref="videoElement"
-                autoplay muted
-                :controls="settings.enableVideoCtrlBarOnVideoCard"
-                pos="absolute top-0 left-0" w-full aspect-video rounded="$bew-radius" bg-black
-                :style="{
-                  pointerEvents: settings.enableVideoCtrlBarOnVideoCard ? 'auto' : 'none',
-                  clipPath: 'inset(0 round var(--bew-radius))',
-                }"
-                @mouseenter="handleMouseEnter"
+                class="video-preview"
+                pos="absolute inset-[-1px]" overflow-hidden rounded="[calc(var(--bew-radius)+1px)]"
+                transform="~ translate-z-0" pointer-events-none
               >
-                <source :src="previewVideoUrl" type="video/mp4">
-              </video>
+                <video
+                  ref="videoElement"
+                  autoplay muted
+                  :controls="settings.enableVideoCtrlBarOnVideoCard"
+                  pos="absolute inset-[-3px]" w="[calc(100%+6px)]" h="[calc(100%+6px)]" max-w-none bg-black
+                  :style="{ pointerEvents: settings.enableVideoCtrlBarOnVideoCard ? 'auto' : 'none' }"
+                  @mouseenter="handleMouseEnter"
+                >
+                  <source :src="previewVideoUrl" type="video/mp4">
+                </video>
+              </div>
             </Transition>
 
             <!-- Ranking Number -->
@@ -593,6 +597,17 @@ provide('getVideoType', () => props.type!)
 
 .vertical-card-cover {
   --uno: "w-full";
+}
+
+.horizontal-card-cover,
+.vertical-card-cover {
+  &:has(> .video-preview:not(.fade-enter-active, .fade-leave-active)) {
+    background-color: transparent;
+
+    > picture {
+      opacity: 0;
+    }
+  }
 }
 
 .more-active {

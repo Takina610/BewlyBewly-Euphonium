@@ -305,6 +305,8 @@ settings:
     username_or_mid: 用戶名 / MID
 
   following_tab_show_livestreaming_videos: 喺「跟緊啲人」入邊顯示實況直播
+  following_tab_filter_by_duration: 喺「跟緊啲人」入邊根據條片長度篩選
+  following_tab_filter_by_duration_desc: 跟返「估你心水」過濾入邊「根據條片長度篩選」嘅設定，要先開咗嗰項先得。
 
   use_search_page_mode: 主頁使用搵嘢頁模式
   settings_shared_with_the_search_page: 同搵嘢頁共用嘅設定
@@ -433,7 +435,9 @@ settings:
   group_player: 播放器
   comment_settings: 留言區
   block_comment_section: 封鎖留言區
-  show_comment_ip_location: 顯示 IP 屬地
+  show_comment_ip_location: 顯示評論嘅 IP 屬地
+  show_comment_ip_location_desc: 淨係會顯示 bilibili 有返回 IP 屬地嘅評論，未登入嘅話可能唔會返回。
+
   show_comment_gender: 顯示性別
   comment_translate: 評論區翻譯
   group_user_pages: 頂部欄與個人空間

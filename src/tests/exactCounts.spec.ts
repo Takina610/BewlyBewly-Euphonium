@@ -53,8 +53,10 @@ function mountCounter(value = '1,429,271', shown = '142.9万') {
   return document.querySelector('.nav-statistics__item-num') as HTMLElement
 }
 
+// vitest 5 起每次重装假时钟都会清掉已注册的定时器；只装一次，模块自注册的扫描才能跨测试存活
+vi.useFakeTimers()
+
 beforeEach(() => {
-  vi.useFakeTimers()
   settings.value.showExactCounts = true
   document.body.innerHTML = ''
 })

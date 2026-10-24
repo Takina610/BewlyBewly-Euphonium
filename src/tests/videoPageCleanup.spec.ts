@@ -68,5 +68,6 @@ it('hides the charge button, the reservation card and the activity strip each on
 
   // 三件事各管各的，开关关着就不该出现在样式里
   expect(buildVideoPageCleanupStyle({ ...NOTHING_HIDDEN, blockActivityTag: true }))
-    .not.toContain('.bili-reserve')
+    .not
+    .toContain('.bili-reserve')
 })

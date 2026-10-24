@@ -38,11 +38,8 @@ const FullAPI = Object.assign({}, ...API_COLLECTION)
 // Create a message listener for each API
 const handleMessage = apiListenerFactory(FullAPI)
 
+// 须在后台脚本顶层同步调用，不依赖 content script 先建立 port
 export function setupApiMsgLstnrs() {
-  // Must be registered synchronously at service-worker startup: a message that
-  // wakes a dead worker is only delivered to top-level listeners. Registering
-  // inside onConnect instead leaves a window where every API call from a
-  // long-backgrounded tab rejects until the page is refreshed.
   browser.runtime.onMessage.removeListener(handleMessage)
   browser.runtime.onMessage.addListener(handleMessage)
 }
