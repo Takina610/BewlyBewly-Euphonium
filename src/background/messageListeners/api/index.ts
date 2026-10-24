@@ -39,11 +39,10 @@ const FullAPI = Object.assign({}, ...API_COLLECTION)
 const handleMessage = apiListenerFactory(FullAPI)
 
 export function setupApiMsgLstnrs() {
-  browser.runtime.onConnect.removeListener(handleConnect)
-  browser.runtime.onConnect.addListener(handleConnect)
-}
-
-function handleConnect() {
+  // Must be registered synchronously at service-worker startup: a message that
+  // wakes a dead worker is only delivered to top-level listeners. Registering
+  // inside onConnect instead leaves a window where every API call from a
+  // long-backgrounded tab rejects until the page is refreshed.
   browser.runtime.onMessage.removeListener(handleMessage)
   browser.runtime.onMessage.addListener(handleMessage)
 }
