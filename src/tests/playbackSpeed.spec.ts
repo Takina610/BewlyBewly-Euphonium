@@ -478,6 +478,130 @@ it('keeps the long press applying to the video under the key', async () => {
   expect(video.playbackRate).toBe(1)
 })
 
+it('puts the long-press speed back however late the player writes it back', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '0.75'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 1.25
+  video.dispatchEvent(new Event('ratechange'))
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  release('ArrowRight')
+  expect(video.playbackRate).toBe(1.25)
+
+  // 换视频后加载得慢：播放器把长按那一档当成这一集的速度写回来时，离松手已经很远了。
+  // 那也是回声，不能让这一集停在长按那一档
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 0.75
+  video.dispatchEvent(new Event('ratechange'))
+  expect(video.playbackRate).toBe(1.25)
+})
+
+it('does not let the written-back long-press speed become the remembered one', async () => {
+  ensureStarted()
+  // 4 不与前面用例里用户挑过的档重合：那一档只有长按碰过
+  settings.value.videoPageLongPressPlaybackRate = '4'
+  settings.value.videoPageRememberPlaybackRate = true
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 1.25
+  video.dispatchEvent(new Event('ratechange'))
+  expect(lastPlaybackRate.value).toBe(1.25)
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  // 播完自动连播，方向键还按着：长按接着算在下一支视频上
+  video.dispatchEvent(new Event('loadedmetadata'))
+  release('ArrowRight')
+
+  // 安顿期早过了播放器才把长按那一档写回来：拨回去，也别记成用户挑的偏好，
+  // 否则之后的每一支视频开场就是那一档
+  await vi.advanceTimersByTimeAsync(3000)
+  video.playbackRate = 4
+  video.dispatchEvent(new Event('ratechange'))
+
+  expect(video.playbackRate).toBe(1.25)
+  expect(lastPlaybackRate.value).toBe(1.25)
+})
+
+it('does not start the next video at the speed the player carried over', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '0.75'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+  video.playbackRate = 1
+  video.dispatchEvent(new Event('loadedmetadata'))
+
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(video.playbackRate).toBe(0.75)
+
+  // 播放器把长按那一档当成「当前速度」带进下一支视频：新的 <video> 一挂上来就是那一档
+  document.body.innerHTML = '<div id="bilibili-player"><div class="bpx-player-container"><video></video></div></div>'
+  const next = document.querySelector('video') as HTMLVideoElement
+  next.playbackRate = 0.75
+
+  release('ArrowRight')
+  await vi.advanceTimersByTimeAsync(1000)
+
+  expect(next.playbackRate).toBe(1)
+})
+
+it('keeps the speed the user picked even when it is also the long-press speed', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '2'
+  const { video, menu } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  release('ArrowRight')
+  expect(video.playbackRate).toBe(1)
+
+  // 长按那一档 2x 也在播放器自带的阶梯上：点它算用户挑的，不是长按的回声
+  menuItems(menu)[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  expect(video.playbackRate).toBe(2)
+
+  // 下一支视频：播放器把它记着的「当前速度」写到新的 <video> 上——这一档是用户挑的，照旧认
+  document.body.innerHTML = '<div id="bilibili-player"><div class="bpx-player-container"><video></video></div></div>'
+  const next = document.querySelector('video') as HTMLVideoElement
+  await vi.advanceTimersByTimeAsync(1000)
+  next.playbackRate = 2
+  next.dispatchEvent(new Event('ratechange'))
+
+  expect(next.playbackRate).toBe(2)
+})
+
+it('puts the long-press speed back when the player restores it on the next episode', async () => {
+  ensureStarted()
+  settings.value.videoPageLongPressPlaybackRate = '0.75'
+  const { video } = mountPlayer()
+
+  await vi.advanceTimersByTimeAsync(1000)
+  video.playbackRate = 1
+  video.dispatchEvent(new Event('loadedmetadata'))
+
+  // 这一集里长按过一次，早就松手了
+  press('ArrowRight')
+  await vi.advanceTimersByTimeAsync(300)
+  release('ArrowRight')
+  expect(video.playbackRate).toBe(1)
+
+  // 看了一会儿，切到下一集。播放器把它在长按里记下的那一档当成「当前速度」写回来——
+  // 这时候谁也没按着方向键，但不能让这一集就从那一档开始
+  await vi.advanceTimersByTimeAsync(5000)
+  video.dispatchEvent(new Event('loadedmetadata'))
+  video.playbackRate = 0.75
+  video.dispatchEvent(new Event('ratechange'))
+
+  expect(video.playbackRate).toBe(1)
+})
+
 it('lets go the moment the long-press setting changes', async () => {
   ensureStarted()
   settings.value.videoPageLongPressPlaybackRate = '0.75'

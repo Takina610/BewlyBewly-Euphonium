@@ -56,11 +56,6 @@ const HOLD_INTERVAL = 60
  * 把速度短暂拨到长按那一档，看起来就像「没长按也被设了」。
  */
 const HOLD_DELAY = 250
-/**
- * 松手后这一小段里，播放器要是把它长按的那一档当成新速度写回来，那是它自己的回声，不是用户挑的。
- * 播放器记的可能是我们按住时那一档（我们的速度写在它前面），所以不能就这么把速度留在那里。
- */
-const HOLD_ECHO_WINDOW = 500
 
 /** 输入里带负号：`-` 以及几个看着像减号的符号。 */
 export function hasPlaybackRateSign(text: string): boolean {
@@ -260,6 +255,8 @@ export function setupPlaybackSpeed() {
    * 播放器改乱的那个数——B 站的长按是往 `playbackRate` 上写 3x 的，拿它当还原值就会把速度留在 3x。
    */
   let baseRate = 0
+  /** 用户亲手挑下的一档：菜单、快捷键、重置都算。播放器写回这一档时是他的偏好，不是回声。 */
+  let pickedRate = 0
   /**
    * 右方向键从按下到松开的这一整段。这期间的速度变化都是播放器在动（B 站自己的长按倍速就是往
    * `playbackRate` 上写 3x），不是用户挑的偏好，所以既不记进 `lastPlaybackRate`，也不当还原值。
@@ -267,9 +264,11 @@ export function setupPlaybackSpeed() {
   let pressActive = false
   /** 长按期间要维持的速度；null 表示这一档交给 B 站自己（没配，或还没到判定时间）。 */
   let holdRate: number | null = null
-  /** 刚松开的那一档，以及松开的时间点：用来认出播放器写回来的那次回声。 */
+  /**
+   * 刚松开的那一档：用来认出播放器写回来的那次回声——它把长按那一档当成了「当前速度」，
+   * 换视频、换清晰度之后还会原样写回来。
+   */
   let lastHoldRate: number | null = null
-  let holdEndedAt = 0
   let holdTimer: number | undefined
   let holdDelayTimer: number | undefined
   /** 这次加载的时间点，用来判断一个速度变化是不是播放器自己在安顿。 */
@@ -330,8 +329,11 @@ export function setupPlaybackSpeed() {
     if (pressActive)
       return
 
-    // 松手后播放器把它长按的那一档写回来：拨回原来那一档，也别记成用户挑的
-    if (lastHoldRate !== null && rate === lastHoldRate && Date.now() - holdEndedAt < HOLD_ECHO_WINDOW) {
+    // 松手后播放器把它长按的那一档写回来。紧跟着松手的一次是它在收长按；换视频、换清晰度之后的
+    // 一次，是它把长按期间元素上的那一档记成了「当前速度」，又在新源上写回来——离松手可以很远。
+    // 两种都是回声，拨回原来那一档：认了它，这一集就停在长按那一档，还会被当成用户挑的偏好
+    // 记下来，带进之后的每一支视频。用户亲手挑过这一档的不算回声——那本来就是他的偏好。
+    if (lastHoldRate !== null && rate === lastHoldRate && rate !== pickedRate) {
       applyRate(baseRate)
       return
     }
@@ -389,7 +391,17 @@ export function setupPlaybackSpeed() {
     }
 
     stopHold(false)
-    baseRate = video?.playbackRate ?? 0
+    const current = video?.playbackRate ?? 0
+    // 换源不会把 playbackRate 归位，元素上可能还挂着长按那一档——播放器自己也会把它当成
+    // 「当前速度」带到新源上。用户亲手挑过这一档的照旧认；没挑过而元素上又是长按那一档，
+    // 那是残留：按回 1x，别让这一集从那一档开始，也别拿它当这一集的基准。
+    if (current === lastHoldRate && current !== pickedRate && current !== baseRate) {
+      baseRate = 1
+      applyRate(1)
+    }
+    else {
+      baseRate = current
+    }
     applyStartRate()
 
     verifyTimer = window.setTimeout(() => {
@@ -482,7 +494,6 @@ export function setupPlaybackSpeed() {
     // 松手后回到原来那一档。B 站自己也会回，这里只是保证「禁止长按倍速」时它真的回到原样
     if (restore) {
       lastHoldRate = released
-      holdEndedAt = Date.now()
       applyRate(baseRate)
     }
   }
@@ -624,6 +635,22 @@ export function setupPlaybackSpeed() {
   // #endregion
 
   // #region 倍速菜单
+  /**
+   * 播放器自己的倍速条目被点中时也走一遍 pickRate：把这一档记成我们写进去的、用户亲挑的。
+   * 长按那一档要是恰好也在播放器自带的阶梯上，没有这一步，用户点的那一档会被当成
+   * 长按的回声拨回去。自己铺的条目有各自的点击处理，这里跳过。
+   */
+  function handleMenuClick(event: MouseEvent) {
+    const target = event.target instanceof Element ? event.target : null
+    const item = target?.closest(RATE_ITEM_SELECTOR)
+    if (!item || item.hasAttribute(RATE_CUSTOM_ATTR))
+      return
+
+    const rate = readRate(item)
+    if (rate !== null)
+      pickRate(rate)
+  }
+
   function syncMenu() {
     if (!menu?.isConnected) {
       menuObserver?.disconnect()
@@ -661,6 +688,7 @@ export function setupPlaybackSpeed() {
   }
 
   function pickRate(rate: number) {
+    pickedRate = rate
     baseRate = rate
     applyRate(rate)
     userChanged = true
@@ -690,6 +718,8 @@ export function setupPlaybackSpeed() {
   window.addEventListener('keydown', handleKeyDown, true)
   window.addEventListener('keyup', handleKeyUp, true)
   window.addEventListener('blur', handleWindowBlur)
+  // 捕获阶段挂在 document 上：播放器可能在自己的处理里把事件拦掉，这里必须先于它知道
+  document.addEventListener('click', handleMenuClick, true)
 
   // 自定义列表：改列表当场重铺菜单，不用刷新页面
   watch(
@@ -727,6 +757,7 @@ export function setupPlaybackSpeed() {
     window.removeEventListener('keydown', handleKeyDown, true)
     window.removeEventListener('keyup', handleKeyUp, true)
     window.removeEventListener('blur', handleWindowBlur)
+    document.removeEventListener('click', handleMenuClick, true)
     video?.removeEventListener('ratechange', handleRateChange)
     video?.removeEventListener('ratechange', handleRateHint)
     video?.removeEventListener('loadedmetadata', handleLoaded)
