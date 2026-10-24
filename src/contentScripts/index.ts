@@ -12,7 +12,7 @@ import { settings } from '~/logic'
 import { setupAmbilight } from '~/logic/ambilight'
 import { setupCommentCleanup } from '~/logic/commentCleanup'
 import { setupCommentFilter } from '~/logic/commentFilter'
-import { setupCommentGender } from '~/logic/commentGender'
+import { setupCommentIpLocation } from '~/logic/commentIpLocation'
 import { setupCommentTranslate } from '~/logic/commentTranslate'
 import { setupApp } from '~/logic/common-setup'
 import { setupDanmakuLevelFilter } from '~/logic/danmakuLevelFilter'
@@ -186,7 +186,7 @@ if (isSupportedPages() || isSupportedIframePages() || isStylesOnlyPage) {
 
   // Also earlier than the app: the comment section starts loading as soon as the page does, and the
   // inject script can only act on the flag once it is on `<html>`.
-  setupCommentGender()
+  setupCommentIpLocation()
 
   // Same channel, same reason: the translate buttons follow the same flag-on-`<html>` pattern.
   setupCommentTranslate()

@@ -429,61 +429,15 @@ function setupReplyActionInterceptor() {
 
 setupReplyActionInterceptor()
 
-// 评论区 IP 属地：接口会返回 reply_control.location，但B站网页端不渲染，这里补到发布时间后面
-// 显隐由 content script 设置的 CSS 变量控制，自定义属性能穿透 shadow DOM
-const COMMENT_ACTION_BUTTONS_TAG = 'bili-comment-action-buttons-renderer'
+// ============================ 评论区 IP 属地与性别 ============================
+// 属地与性别本来就躺在 B 站接口返回的评论数据里（`reply_control.location` 与 `member.sex`），
+// 只是网页端不渲染它们。评论组件是 lit 写的，把数据挂在元素实例属性上，而隔离世界看不到页面自定义
+// 组件的实例属性 —— 所以读数据这件事只能由跑在主世界的注入脚本来做，content script 只往 <html> 上
+// 写开关（`src/logic/commentIpLocation.ts`，与 data-bewly-clean-url 同一套做法）。
 
-function renderCommentIpLocation(el) {
-  const pubdateEl = el.shadowRoot?.querySelector('#pubdate')
-  if (!pubdateEl)
-    return
-
-  let ipLocationEl = el.shadowRoot.querySelector('#bewly-ip-location')
-  const ipLocation = el.data?.reply_control?.location
-  if (!ipLocation) {
-    ipLocationEl?.remove()
-    return
-  }
-
-  if (!ipLocationEl) {
-    ipLocationEl = document.createElement('div')
-    ipLocationEl.id = 'bewly-ip-location'
-    ipLocationEl.style.display = 'var(--bew-comment-ip-location-display, none)'
-    pubdateEl.after(ipLocationEl)
-  }
-  ipLocationEl.textContent = ipLocation
-}
-
-function patchCommentActionButtons(ctor) {
-  const originalUpdate = ctor.prototype.update
-  ctor.prototype.update = function (...args) {
-    const result = originalUpdate.apply(this, args)
-    try {
-      renderCommentIpLocation(this)
-    }
-    catch {}
-    return result
-  }
-}
-
-function setupCommentIpLocation() {
-  const originalDefine = customElements.define.bind(customElements)
-  customElements.define = function (name, ctor, ...rest) {
-    if (name === COMMENT_ACTION_BUTTONS_TAG && typeof ctor === 'function')
-      patchCommentActionButtons(ctor)
-    return originalDefine(name, ctor, ...rest)
-  }
-}
-
-setupCommentIpLocation()
-
-// ============================ 评论区性别 ============================
-// 性别本来就躺在 B 站接口返回的评论数据里（`member.sex`），只是网页端不渲染。评论组件是 lit 写的，
-// 把数据挂在元素实例属性上，而隔离世界看不到页面自定义组件的实例属性 —— 所以读数据这件事只能由
-// 跑在主世界的注入脚本来做，content script 只往 <html> 上写开关（`src/logic/commentGender.ts`，
-// 与 data-bewly-clean-url 同一套做法）。属地走的是上游那套 CSS 变量通道（见上）。
-
+const COMMENT_LOCATION_ATTR = 'data-bewly-comment-ip-location'
 const COMMENT_GENDER_ATTR = 'data-bewly-comment-gender'
+const COMMENT_LOCATION_CLASS = 'bewly-comment-location'
 const COMMENT_GENDER_CLASS = 'bewly-comment-gender'
 // 评论组件的宿主，动态页用的是 webview 版
 const COMMENT_HOST_SELECTOR = 'bili-comments, bili-comments-webview'
@@ -494,12 +448,16 @@ const COMMENT_HOST_HOPS = 8
 // 评论树被整个换掉（SPA 换视频）后多久能察觉，同时也是新评论宿主的兜底扫描间隔
 const COMMENT_SCAN_INTERVAL = 2000
 
+function isCommentLocationEnabled() {
+  return document.documentElement.getAttribute(COMMENT_LOCATION_ATTR) === 'true'
+}
+
 function isCommentGenderEnabled() {
   return document.documentElement.getAttribute(COMMENT_GENDER_ATTR) === 'true'
 }
 
-/** 从评论操作按钮出发，沿 shadow host 链往上找挂着这条评论数据的那一层，取性别 */
-function resolveCommentGender(el) {
+/** 从评论操作按钮出发，沿 shadow host 链往上找挂着这条评论数据的那一层，取属地与性别 */
+function resolveCommentMeta(el) {
   let node = el
   for (let hop = 0; node && hop < COMMENT_HOST_HOPS; hop++) {
     for (const key of COMMENT_DATA_KEYS) {
@@ -507,18 +465,21 @@ function resolveCommentGender(el) {
       if (!data || typeof data !== 'object')
         continue
 
+      const location = data.reply_control && data.reply_control.location
       const gender = data.member && data.member.sex
+      const hasLocation = typeof location === 'string' && location
       // 「保密」照实显示：它是多数派，藏掉的话看着就像这儿没生效
-      if (typeof gender === 'string' && gender)
-        return gender
+      const hasGender = typeof gender === 'string' && gender
+      if (hasLocation || hasGender)
+        return { location: hasLocation ? location : '', gender: hasGender ? gender : '' }
     }
     const root = node.getRootNode ? node.getRootNode() : null
     node = root && root.host ? root.host : node.parentElement
   }
-  return ''
+  return { location: '', gender: '' }
 }
 
-// 组件用 20px 的块间距排点赞、回复这些操作，量一次复用；性别跟在属地后面，间距取一半
+// 组件用 20px 的块间距排点赞、回复这些操作，量一次复用；属地跟在时间后面，间距取一半
 let commentBlockGap = ''
 
 function measureCommentBlockGap(shadowRoot) {
@@ -533,7 +494,7 @@ function measureCommentBlockGap(shadowRoot) {
   return commentBlockGap || '16px'
 }
 
-/** 性别是时间与属地后面的一小段文字；样式与属地那套一致，都是行内写死的次要文字色 */
+/** 属地与性别是同一个位置上的两小段文字，样式一样，插入顺序就是它们的先后 */
 function makeCommentMetaSpan(className, text, shadowRoot) {
   const span = document.createElement('span')
   span.className = className
@@ -543,27 +504,34 @@ function makeCommentMetaSpan(className, text, shadowRoot) {
   return span
 }
 
-function injectCommentGender(actionButtons) {
+function injectCommentMeta(actionButtons) {
   const shadowRoot = actionButtons.shadowRoot
   // 已经插过就不再插：lit 重渲染后这里要能补回来，所以判重看 DOM 而不是看标记
-  if (!shadowRoot || shadowRoot.querySelector(`.${COMMENT_GENDER_CLASS}`))
+  if (!shadowRoot
+    || shadowRoot.querySelector(`.${COMMENT_LOCATION_CLASS}`)
+    || shadowRoot.querySelector(`.${COMMENT_GENDER_CLASS}`)) {
     return
+  }
 
   const pubdate = shadowRoot.querySelector('#pubdate')
   if (!pubdate)
     return
 
-  if (!isCommentGenderEnabled())
+  const meta = resolveCommentMeta(actionButtons)
+  const showLocation = isCommentLocationEnabled() && meta.location
+  const showGender = isCommentGenderEnabled() && meta.gender
+  if (!showLocation && !showGender)
     return
 
-  const gender = resolveCommentGender(actionButtons)
-  if (!gender)
-    return
-
-  // 属地（上游那套 update 钩子插的 #bewly-ip-location）在时间后面，性别排它后面；
-  // 属地没插出来时，性别就落在属地本该在的地方（时间后面）
-  const locationEl = shadowRoot.querySelector('#bewly-ip-location')
-  ;(locationEl || pubdate).after(makeCommentMetaSpan(COMMENT_GENDER_CLASS, gender, shadowRoot))
+  let anchor = pubdate
+  // 属地关掉时，性别就落在属地本该在的地方（时间后面）
+  if (showLocation) {
+    const locationSpan = makeCommentMetaSpan(COMMENT_LOCATION_CLASS, meta.location, shadowRoot)
+    anchor.after(locationSpan)
+    anchor = locationSpan
+  }
+  if (showGender)
+    anchor.after(makeCommentMetaSpan(COMMENT_GENDER_CLASS, meta.gender, shadowRoot))
 }
 
 /**
@@ -719,9 +687,9 @@ function setupCommentActionButtonsFeature(watchAttrs, removalSelector, insertInt
 }
 
 setupCommentActionButtonsFeature(
-  [COMMENT_GENDER_ATTR],
-  `.${COMMENT_GENDER_CLASS}`,
-  injectCommentGender,
+  [COMMENT_LOCATION_ATTR, COMMENT_GENDER_ATTR],
+  `.${COMMENT_LOCATION_CLASS}, .${COMMENT_GENDER_CLASS}`,
+  injectCommentMeta,
 )
 
 // ============================ 评论区翻译 ============================
