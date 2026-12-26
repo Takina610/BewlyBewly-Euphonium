@@ -3,10 +3,13 @@ import { useDateFormat } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import { useBewlyApp } from '~/composables/useAppProvider'
+import type { InfiniteLoadResult } from '~/composables/useInfiniteList'
+import { useInfiniteList } from '~/composables/useInfiniteList'
 import { settings } from '~/logic'
 import type { List as VideoItem, WatchLaterResult } from '~/models/video/watchLater'
 import { useMainStore } from '~/stores/mainStore'
 import api from '~/utils/api'
+import { skippableContentStyle } from '~/utils/contentVisibility'
 import { calcCurrentTime } from '~/utils/dataFormatter'
 import { getCSRF, openLinkToNewTab, removeHttpFromUrl } from '~/utils/main'
 
@@ -19,8 +22,17 @@ const noMoreContent = ref<boolean>()
 const allWatchLaterList = ref<VideoItem[]>([])
 const currentWatchLaterList = ref<VideoItem[]>([])
 const watchLaterCount = ref<number>(0)
-const { handlePageRefresh, handleReachBottom, haveScrollbar } = useBewlyApp()
+const { handlePageRefresh } = useBewlyApp()
 const pageNum = ref<number>(1)
+// 稍后再看一次取回全部，取回后才逐批显示
+const isListFetched = ref<boolean>(false)
+
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const { restart } = useInfiniteList({
+  sentinel,
+  canLoadMore: () => isListFetched.value,
+  load: getCurrentWatchLaterList,
+})
 
 onMounted(() => {
   initPageAction()
@@ -29,16 +41,14 @@ onMounted(() => {
 
 async function initData() {
   isLoading.value = false
+  isListFetched.value = false
   noMoreContent.value = false
   allWatchLaterList.value.length = 0
   currentWatchLaterList.value.length = 0
   pageNum.value = 1
   await getAllWatchLaterList()
-  getData()
-}
-
-function getData() {
-  getCurrentWatchLaterList()
+  isListFetched.value = true
+  restart()
 }
 
 function initPageAction() {
@@ -47,10 +57,6 @@ function initPageAction() {
       return
 
     initData()
-  }
-
-  handleReachBottom.value = async () => {
-    getData()
   }
 }
 
@@ -72,20 +78,17 @@ async function getAllWatchLaterList() {
   }
 }
 
-function getCurrentWatchLaterList() {
+async function getCurrentWatchLaterList(): Promise<InfiniteLoadResult> {
   const allWatchLaterListCopy = JSON.parse(JSON.stringify(allWatchLaterList.value))
   const currentList = allWatchLaterListCopy.slice((pageNum.value - 1) * 10, pageNum.value * 10)
 
   if (currentList.length === 0) {
     noMoreContent.value = true
-    return
+    return 'done'
   }
   pageNum.value++
   currentWatchLaterList.value.push(...currentList)
-
-  if (!haveScrollbar() && !noMoreContent.value) {
-    getCurrentWatchLaterList()
-  }
+  return 'more'
 }
 
 function deleteWatchLaterItem(index: number, aid: number) {
@@ -185,7 +188,7 @@ function handleMouseEnter(item: VideoItem) {
               group-hover:bg="$bew-fill-2"
               duration-300 w-full
               p-2 m-1
-              content-visibility-auto
+              :style="skippableContentStyle"
             >
               <!-- Cover -->
               <div
@@ -201,7 +204,7 @@ function handleMouseEnter(item: VideoItem) {
                   w="full"
                   aspect-video
                   :src="removeHttpFromUrl(`${item.pic}@480w_270h_1c`)"
-                  :alt="item.title"
+                  alt=""
                   object-cover
                 >
 
@@ -250,6 +253,7 @@ function handleMouseEnter(item: VideoItem) {
                     class="keep-two-lines"
                     overflow="hidden"
                     un-text="lg overflow-ellipsis"
+                    lang="zh-CN"
                     @click.stop.prevent="handleLinkClick(`https://www.bilibili.com/list/watchlater?bvid=${item.bvid}`)"
                   >
                     {{ item.title }}
@@ -278,7 +282,7 @@ function handleMouseEnter(item: VideoItem) {
                       rounded="1/2"
                       mr-2
                     >
-                    {{ item.owner.name }}
+                    <span lang="zh-CN">{{ item.owner.name }}</span>
                   </a>
                   <p display="block xl:none" text="$bew-text-3 sm" mt-auto mb-2>
                     {{
@@ -314,6 +318,7 @@ function handleMouseEnter(item: VideoItem) {
           />
         </Transition>
       </template>
+      <div ref="sentinel" aria-hidden="true" h-1px />
     </main>
 
     <aside relative w="full md:40% lg:30% xl:25%" order="1 md:2 lg:2">
@@ -403,5 +408,5 @@ function handleMouseEnter(item: VideoItem) {
   </Empty>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 </style>

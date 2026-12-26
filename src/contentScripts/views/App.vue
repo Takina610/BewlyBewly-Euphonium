@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useEventListener, useThrottleFn, useToggle } from '@vueuse/core'
 import type { Ref } from 'vue'
-import { useToast } from 'vue-toastification'
 
 import type { BewlyAppProvider } from '~/composables/useAppProvider'
 import { useDark } from '~/composables/useDark'
+import { useToast } from '~/composables/useToast'
 import { useWebFullscreen } from '~/composables/useWebFullscreen'
 import { BEWLY_API_TOAST, BEWLY_MOUNTED, DRAWER_VIDEO_ENTER_PAGE_FULL, DRAWER_VIDEO_EXIT_PAGE_FULL, IFRAME_PAGE_SWITCH_BEWLY, IFRAME_PAGE_SWITCH_BILI } from '~/constants/globalEvents'
 import { AppPage } from '~/enums/appEnums'
@@ -13,14 +13,21 @@ import { setupSlackingMode } from '~/logic/slackingMode'
 import type { DockItem } from '~/stores/mainStore'
 import { useMainStore } from '~/stores/mainStore'
 import { useSettingsStore } from '~/stores/settingsStore'
-import { isHomePage, isInIframe, isNotificationPage, isVideoOrBangumiPage, openLinkToNewTab, queryDomUntilFound, scrollToTop } from '~/utils/main'
+import { toBcp47Lang } from '~/utils/lang'
+import { isHomePage, isInIframe, isLivePage, isNotificationPage, isVideoOrBangumiPage, openLinkToNewTab, queryDomUntilFound, scrollToTop } from '~/utils/main'
 import { initUrlCleaner } from '~/utils/urlCleaner'
 
+import { resolveBewlyFontFamily } from '../fonts'
 import { setupNecessarySettingsWatchers } from './necessarySettingsWatchers'
 
 const mainStore = useMainStore()
 const settingsStore = useSettingsStore()
 const { isDark } = useDark()
+const bewlyLang = computed(() => toBcp47Lang(settings.value.language))
+const bewlyWrapperStyle = computed(() => {
+  const fontFamily = resolveBewlyFontFamily(settings.value.customizeFont, settings.value.fontFamily)
+  return fontFamily ? { '--bew-font-family': fontFamily } : undefined
+})
 const [showSettings, toggleSettings] = useToggle(false)
 const toast = useToast()
 
@@ -61,12 +68,10 @@ const pages = {
 }
 const mainAppRef = ref<HTMLElement>() as Ref<HTMLElement>
 const handlePageRefresh = ref<() => void>()
-const handleReachBottom = ref<() => void>()
 const handleUndoRefresh = ref<() => void>()
 const handleForwardRefresh = ref<() => void>()
 const showUndoButton = ref<boolean>(false)
 const handleThrottledPageRefresh = useThrottleFn(() => handlePageRefresh.value?.(), 500, false)
-const handleThrottledReachBottom = useThrottleFn(() => handleReachBottom.value?.(), 500, false)
 const handleThrottledBackToTop = useThrottleFn(() => handleBackToTop(), 1000, false)
 const handleThrottledPageUnRefresh = useThrottleFn(() => handleUndoRefresh.value?.(), 500, false)
 const handleThrottledPageForwardRefresh = useThrottleFn(() => handleForwardRefresh.value?.(), 500, false)
@@ -226,7 +231,7 @@ watch([() => showTopBar.value, () => activatedPage.value], () => {
       biliHeader.style.visibility = 'hidden'
     }
     else {
-      biliHeader.style.visibility = 'visible'
+      biliHeader.style.removeProperty('visibility')
     }
   }
 }, { immediate: true })
@@ -250,12 +255,6 @@ onMounted(() => {
       reachTop.value = false
     else
       reachTop.value = true
-
-    if (!showBewlyPage.value)
-      return
-    const { scrollTop, scrollHeight, clientHeight } = document.documentElement
-    if (clientHeight + scrollTop >= scrollHeight - 300)
-      handleThrottledReachBottom()
   })
 
   // 同步 cleanUrlArgument 设置到 document 属性，供 inject 脚本使用
@@ -334,15 +333,6 @@ function openIframeDrawer(url: string) {
   showIframeDrawer.value = true
 }
 
-/**
- * Checks if the current viewport has a scrollbar.
- * @returns {boolean} Returns true if the viewport has a scrollbar, false otherwise.
- */
-async function haveScrollbar() {
-  await nextTick()
-  return document.documentElement.scrollHeight > window.innerHeight
-}
-
 // In drawer video, watch btn className changed and post message to parent
 watchEffect(async (onCleanUp) => {
   if (!isInIframe())
@@ -381,12 +371,10 @@ provide<BewlyAppProvider>('BEWLY_APP', {
   reachTop,
   handleBackToTop,
   handlePageRefresh,
-  handleReachBottom,
   handleUndoRefresh,
   handleForwardRefresh,
   showUndoButton,
   openIframeDrawer,
-  haveScrollbar,
 })
 
 /* Block ‘Harmony Sans’ */
@@ -395,101 +383,6 @@ document.querySelectorAll('link[rel="stylesheet"]').forEach((el) => {
   if (link.href.includes('regular.css') || link.href.includes('medium.css'))
     link.remove()
 })
-
-/* Add 'BewlyInternalResource' suffix to prevent conflict with local fonts. */
-const fontStyles = document.createElement('style')
-fontStyles.textContent = `
-@font-face {
-    font-family: "EmDashFont"; /* U+2014 */
-    unicode-range: U+2014;
-    src: local(Tahoma), local(Arial);
-}
-
-@font-face {
-    font-family: "MiddleDotFont"; /* U+00B7 */
-    unicode-range: U+00B7;
-    font-feature-settings: "hwid" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/FrexSansGBVF.woff2')}) format(woff2) tech(variations);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Regular (400) */
-    font-weight: normal;
-    font-style: normal;
-    font-feature-settings: "liga" off, "ss01" on, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-Regular.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Medium (500) */
-    font-weight: 500;
-    font-style: normal;
-    font-feature-settings: "liga" off, "ss01" on, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-Medium.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Medium, treat as SemiBold (600) */
-    font-weight: 600;
-    font-style: normal;
-    font-feature-settings: "liga" off, "ss01" on, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-Medium.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Bold (700) */
-    font-weight: bold;
-    font-style: normal;
-    font-feature-settings: "liga" off, "ss01" on, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-Bold.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Italic Regular (400) */
-    font-weight: normal;
-    font-style: italic;
-    font-feature-settings: "liga" off, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-Italic.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Italic Medium (500) */
-    font-weight: 500;
-    font-style: italic;
-    font-feature-settings: "liga" off, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-MediumItalic.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Italic Medium, treat as SemiBold (600) */
-    font-weight: 600;
-    font-style: italic;
-    font-feature-settings: "liga" off, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-MediumItalic.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "OldRoboto-BewlyInternalResource"; /* Roboto Italic Bold (700) */
-    font-weight: bold;
-    font-style: italic;
-    font-feature-settings: "liga" off, "ss02" on, "ss04" on;
-    src: url(${browser.runtime.getURL('/assets/fonts/Roboto-BoldItalic.woff2')}) format(woff2);
-}
-
-@font-face {
-    font-family: "ShangguSansSCVF-BewlyInternalResource"; /* Chinese characters old form */
-    font-weight: 250 900;
-    src: url(${browser.runtime.getURL('/assets/fonts/ShangguSansSC-VF.woff2')}) format(woff2) tech(variations);
-}
-
-@font-face {
-    font-family: "FrexSansGBVF-BewlyInternalResource"; /* Chinese characters modern form */
-    font-weight: 100 700;
-    src: url(${browser.runtime.getURL('/assets/fonts/FrexSansGBVF.woff2')}) format(woff2) tech(variations);
-}
-`
-
-document.head.appendChild(fontStyles)
 
 if (settings.value.legacyPlayerLoadingScreen) {
   const legacyPlayerLoadingScreen = document.createElement('style')
@@ -609,6 +502,8 @@ document.head.appendChild(removeLeftQuoteIndent)
     ref="mainAppRef"
     class="bewly-wrapper"
     :class="{ dark: isDark }"
+    :lang="bewlyLang"
+    :style="bewlyWrapperStyle"
     text="$bew-text-1 size-$bew-base-font-size"
   >
     <!-- Background -->
@@ -626,6 +521,7 @@ document.head.appendChild(removeLeftQuoteIndent)
       v-if="!isInIframe() && !isWebFullscreen"
       pos="absolute top-0 left-0" w-full h-full overflow-hidden
       pointer-events-none
+      :class="{ 'z-1000': isLivePage() }"
     >
       <Dock
         v-if="!settings.useOriginalBilibiliHomepage && (settings.alwaysUseDock || (showBewlyPage || iframePageURL))"
@@ -651,9 +547,19 @@ document.head.appendChild(removeLeftQuoteIndent)
       m-auto max-w="$bew-page-max-width"
       pointer-events-auto
     >
-      <BewlyOrBiliTopBarSwitcher v-if="settings.showBewlyOrBiliTopBarSwitcher" />
+      <BewlyOrBiliTopBarSwitcher
+        v-if="settings.showBewlyOrBiliTopBarSwitcher"
+        :class="isLivePage() ? (settings.showTopBar ? '!z-1000' : '!z-1003') : undefined"
+      />
 
-      <TopBar
+      <LiveTopBar
+        v-if="isLivePage()"
+        ref="topBarRef"
+        pos="top-0 left-0" z="1000 hover:1002" w-full
+      />
+      <MainTopBar
+        v-else
+        ref="topBarRef"
         pos="top-0 left-0" z="99 hover:1001" w-full
       />
     </div>
@@ -687,13 +593,15 @@ document.head.appendChild(removeLeftQuoteIndent)
       :url="iframeDrawerURL"
       @close="showIframeDrawer = false"
     />
+
+    <ToastRegion />
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .bewly-wrapper {
-  // To fix the filter used in `.bewly-wrapper` that cause the positions of elements become discorded.
-  > * > * {
+  /* To fix the filter used in `.bewly-wrapper` that cause the positions of elements become discorded. */
+  & > * > * {
     filter: var(--bew-filter-force-dark);
   }
 }

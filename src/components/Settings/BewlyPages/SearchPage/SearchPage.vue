@@ -9,13 +9,6 @@ import SettingsItem from '../../components/SettingsItem.vue'
 import SettingsItemGroup from '../../components/SettingsItemGroup.vue'
 import SlackingNotice from '../../components/SlackingNotice.vue'
 
-watch(() => settings.value.individuallySetSearchPageWallpaper, (newValue) => {
-  if (newValue)
-    document.documentElement.style.backgroundImage = `url(${settings.value.searchPageWallpaper})`
-  else
-    document.documentElement.style.backgroundImage = `url(${settings.value.wallpaper})`
-})
-
 function changeSearchBarFocusCharacter(url: string) {
   settings.value.searchPageSearchBarFocusCharacter = url
 }
@@ -197,7 +190,7 @@ function toggle(list: string[], key: string) {
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .selected-wallpaper {
   --uno: "border-$bew-theme-color-60";
 }

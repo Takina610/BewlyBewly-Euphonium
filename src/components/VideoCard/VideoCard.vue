@@ -1,10 +1,11 @@
 <script lang="ts" setup>
 import { Icon } from '@iconify/vue'
 import type { CSSProperties } from 'vue'
-import { useToast } from 'vue-toastification'
+import { useI18n } from 'vue-i18n'
 
 import Button from '~/components/Button.vue'
 import { useBewlyApp } from '~/composables/useAppProvider'
+import { useToast } from '~/composables/useToast'
 import { accessKey, settings } from '~/logic'
 import { slackingEffectiveLevel } from '~/logic/slackingMode'
 import type { VideoInfo } from '~/models/video/videoInfo'
@@ -12,12 +13,14 @@ import type { VideoPreviewResult } from '~/models/video/videoPreview'
 import { useMainStore } from '~/stores/mainStore'
 import api from '~/utils/api'
 import { getTvSign, TVAppKey } from '~/utils/authProvider'
+import { DEFAULT_BILI_CONTENT_LANG } from '~/utils/biliTranslation'
+import { skippableContentStyle } from '~/utils/contentVisibility'
 import { calcCurrentTime, calcTimeSince, numFormatter } from '~/utils/dataFormatter'
 import { getCSRF, removeHttpFromUrl } from '~/utils/main'
 
 import Tooltip from '../Tooltip.vue'
 import type { Video } from './types'
-import { getCurrentTime, getCurrentVideoUrl, unblockUploader, VideoMoreCommand } from './utils'
+import { getCurrentTime, getCurrentVideoUrl, getWebDislikeReasonId, sendWebDislikeFeedback, unblockUploader, VideoMoreCommand } from './utils'
 import VideoCardAuthorAvatar from './VideoCardAuthor/components/VideoCardAuthorAvatar.vue'
 import VideoCardAuthorName from './VideoCardAuthor/components/VideoCardAuthorName.vue'
 import VideoCardContextMenu from './VideoCardContextMenu/VideoCardContextMenu.vue'
@@ -40,6 +43,7 @@ interface Props {
   moreBtn?: boolean
 }
 
+const { t } = useI18n()
 const toast = useToast()
 const { mainAppRef, openIframeDrawer } = useBewlyApp()
 const { setActivatedCover } = useMainStore()
@@ -132,6 +136,7 @@ function toggleWatchLater() {
         else
           toast.error(res.message)
       })
+      .catch(handleWatchLaterError)
   }
   else {
     api.watchlater.removeFromWatchLater({
@@ -144,7 +149,13 @@ function toggleWatchLater() {
         else
           toast.error(res.message)
       })
+      .catch(handleWatchLaterError)
   }
+}
+
+function handleWatchLaterError(error: unknown) {
+  console.error(error)
+  toast.error(t('common.operation_failed'))
 }
 
 function handleMouseEnter() {
@@ -210,6 +221,10 @@ function handleMoreBtnClick(event: MouseEvent) {
 }
 
 function handleUndo() {
+  const webDislikeReasonId = props.video && removedAction.value
+    ? getWebDislikeReasonId(props.video, removedAction.value)
+    : undefined
+
   if (removedAction.value === VideoMoreCommand.BlockUploader) {
     const authorMid = Array.isArray(props.video?.author)
       ? props.video?.author[0]?.mid
@@ -254,6 +269,21 @@ function handleUndo() {
       }
     })
   }
+  else if (props.video && webDislikeReasonId) {
+    sendWebDislikeFeedback(props.video, webDislikeReasonId, true).then((res) => {
+      if (res.code === 0) {
+        removed.value = false
+        removedAction.value = undefined
+        selectedDislikeOpt.value = undefined
+      }
+      else {
+        toast.error(res.message)
+      }
+    }).catch((error) => {
+      console.error(error)
+      toast.error(t('common.operation_failed'))
+    })
+  }
   else {
     removed.value = false
     removedAction.value = undefined
@@ -278,8 +308,9 @@ provide('getVideoType', () => props.type!)
 
 <template>
   <div
+    class="video-card-root"
     :class="{ 'slacking-compact': isSlackingCompact }"
-    content-visibility="auto"
+    :style="skippableContentStyle"
     intrinsic-size-300px
     duration-300 ease-in-out
     rounded="$bew-radius"
@@ -288,13 +319,15 @@ provide('getVideoType', () => props.type!)
     transform="~ translate-z-0"
     mb-4
   >
-    <div v-if="!skeleton && video">
+    <div v-if="!skeleton && video" h="full">
       <div
         class="video-card group"
-        w="full"
+        w="full" h="full"
         rounded="$bew-radius"
       >
         <ALink
+          class="video-card-link"
+          h="full"
           :style="{ display: horizontalLayout ? 'flex' : 'block', gap: horizontalLayout ? '1.5rem' : '0' }"
           :href="videoUrl"
           type="videoCard"
@@ -484,6 +517,7 @@ provide('getVideoType', () => props.type!)
                   class="keep-two-lines"
                   text="overflow-ellipsis $bew-text-1 lg"
                   cursor="pointer"
+                  :lang="video.titleLang || DEFAULT_BILI_CONTENT_LANG"
                 >
                   <a :href="videoUrl" target="_blank" :title="video.title">
                     {{ video.title }}
@@ -493,6 +527,7 @@ provide('getVideoType', () => props.type!)
                 <div
                   v-if="moreBtn"
                   ref="moreBtnRef"
+                  class="more-btn"
                   :class="{ 'more-active': showVideoOptions }"
                   bg="hover:$bew-fill-2 active:$bew-fill-3"
                   shrink-0 w-32px h-32px m="t--3px r--4px"
@@ -541,12 +576,14 @@ provide('getVideoType', () => props.type!)
                 <!-- Tag -->
                 <span
                   v-if="video.tag"
+                  :lang="DEFAULT_BILI_CONTENT_LANG"
                   text="$bew-theme-color" lh-6 p="x-2" rounded="$bew-radius" bg="$bew-theme-color-20"
                 >
                   {{ video.tag }}
                 </span>
                 <span
                   v-if="video.publishedTimestamp || video.capsuleText"
+                  :lang="video.publishedTimestamp ? undefined : DEFAULT_BILI_CONTENT_LANG"
                   bg="$bew-fill-1" p="x-2" rounded="$bew-radius" text="$bew-text-3" lh-6
                   mr-1
                 >
@@ -590,7 +627,7 @@ provide('getVideoType', () => props.type!)
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .horizontal-card-cover {
   --uno: "xl:w-280px lg:w-250px md:w-200px w-200px";
 }
@@ -614,14 +651,14 @@ provide('getVideoType', () => props.type!)
   --uno: "opacity-100";
 }
 
-// Grayscale keeps the cover perfectly readable while removing the "wall of colourful thumbnails"
-// silhouette that reads as a video site from across the room.
+/* Grayscale keeps the cover perfectly readable while removing the "wall of colourful thumbnails" */
+/* silhouette that reads as a video site from across the room. */
 .slacking-cover {
   filter: grayscale(1) brightness(0.92);
 }
 
-// Heavy mode: the card becomes a list row — a small thumbnail with the title beside it. The width
-// override has to out-specify `.horizontal-card-cover`, which is why it is nested rather than flat.
+/* Heavy mode: the card becomes a list row — a small thumbnail with the title beside it. The width */
+/* override has to out-specify `.horizontal-card-cover`, which is why it is nested rather than flat. */
 .slacking-compact {
   margin-bottom: 0.5rem;
 
@@ -631,6 +668,21 @@ provide('getVideoType', () => props.type!)
 
   .keep-two-lines {
     font-size: 0.95rem;
+  }
+}
+
+.video-card-root {
+  overflow-clip-margin: 8px;
+}
+
+@supports not (overflow-clip-margin: 0px) {
+  .more-btn {
+    margin-right: 0;
+  }
+
+  .video-card-root:has(.video-card-link:focus-visible) {
+    outline-style: auto;
+    outline-offset: 1px;
   }
 }
 </style>

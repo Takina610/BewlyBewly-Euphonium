@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDark } from '~/composables/useDark'
 import { useMainStore } from '~/stores/mainStore'
+import { skippableContentStyle } from '~/utils/contentVisibility'
 import { numFormatter } from '~/utils/dataFormatter'
 import { removeHttpFromUrl } from '~/utils/main'
 
@@ -44,13 +45,13 @@ function handleMouseEnter(bangumi: Bangumi) {
     <ALink
       v-if="!skeleton && bangumi"
       class="group"
-      :style="{
+      :style="[{
         display: horizontal ? 'flex' : 'block',
-      }"
+      }, skippableContentStyle]"
       :href="bangumi.url"
       type="videoCard"
       gap-4 hover:bg="$bew-fill-2" hover:ring="8 $bew-fill-2"
-      content-visibility-auto intrinsic-size-400px
+      intrinsic-size-400px
       transition="all ease-in-out 300"
       rounded="$bew-radius" h-fit
       @mouseenter="handleMouseEnter(bangumi)"
@@ -118,7 +119,7 @@ function handleMouseEnter(bangumi: Bangumi) {
                 {{ bangumi.evaluate }}
               </div>
               <template v-if="Array.isArray(bangumi.tags) && bangumi.tags?.length > 0">
-                <div flex="~ wrap" gap-2>
+                <div flex="~ wrap" gap-2 lang="zh-CN">
                   <span
                     v-for="tag in bangumi.tags"
                     :key="tag"
@@ -136,7 +137,7 @@ function handleMouseEnter(bangumi: Bangumi) {
 
             <img
               :src="`${removeHttpFromUrl(bangumi.cover)}@466w_622h.webp`"
-              :alt="bangumi.title"
+              alt=""
               rounded="$bew-radius" aspect="12/16" max-w-full w-full
             >
 
@@ -167,7 +168,7 @@ function handleMouseEnter(bangumi: Bangumi) {
           marginTop: horizontal ? '0' : '1rem',
         }"
       >
-        <p un-text="lg" mb-2>
+        <p un-text="lg" mb-2 lang="zh-CN">
           <a
             :href="bangumi.url" target="_blank"
             class="keep-two-lines"
@@ -180,7 +181,10 @@ function handleMouseEnter(bangumi: Bangumi) {
           <span v-if="bangumi.view" mr-4>{{ $t('common.view', { count: numFormatter(bangumi.view) }, bangumi.view) }}</span>
           <span v-if="bangumi.follow">{{ $t('common.anime_follow_count', { count: numFormatter(bangumi.follow) }, bangumi.follow) }}</span>
         </p>
-        <div text="sm $bew-text-2" flex flex-wrap gap-2 items-center>
+        <div
+          text="sm $bew-text-2" flex flex-wrap gap-2 items-center
+          lang="zh-CN"
+        >
           <div
             v-if="bangumi.capsuleText"
             text="$bew-theme-color" bg="$bew-theme-color-20"

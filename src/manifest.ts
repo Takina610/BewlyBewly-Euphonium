@@ -4,12 +4,19 @@ import type { Manifest } from 'webextension-polyfill'
 import type PkgType from '../package.json'
 import { isDev, isFirefox, isSafari, r } from '../scripts/utils'
 
+// `Manifest.BrowserSpecificSettings` lacks the `safari` key
+type WebExtensionManifest = Manifest.WebExtensionManifest & {
+  browser_specific_settings?: {
+    safari?: { strict_min_version?: string, strict_max_version?: string }
+  }
+}
+
 export async function getManifest() {
   const pkg = await fs.readJSON(r('package.json')) as typeof PkgType
 
   // update this file to update this manifest.json
   // can also be conditional based on your need
-  const manifest: Manifest.WebExtensionManifest = {
+  const manifest: WebExtensionManifest = {
     manifest_version: 3,
     name: `${pkg.displayName || pkg.name}${isDev ? ' Dev' : ''}`,
     version: pkg.version,
@@ -67,19 +74,12 @@ export async function getManifest() {
         match_about_blank: true,
         all_frames: true,
       },
-      // 直播间：跑同一份脚本，但**不带那份样式表**。BewlyBewly 的那套样式是给受支持的页面写的，
-      // 灌进直播间只会平白改掉它的排版；这里要的只是那几个净化开关。
       {
-        matches: [
-          '*://live.bilibili.com/*',
-        ],
-        exclude_matches: [
-          // 粉丝勋章墙本来就靠上面那条（连带样式）服务
-          '*://live.bilibili.com/p/html/live-fansmedal-wall/*',
-        ],
+        matches: ['*://live.bilibili.com/*'],
+        exclude_matches: ['*://live.bilibili.com/p/html/live-fansmedal-wall/*'],
         js: ['./dist/contentScripts/index.global.js'],
+        css: ['./dist/contentScripts/style.css'],
         run_at: 'document_start',
-        all_frames: false,
       },
       {
         matches: [
@@ -98,6 +98,13 @@ export async function getManifest() {
         js: ['./dist/inject/index.js'],
         run_at: 'document_start',
         all_frames: true,
+        world: 'MAIN',
+      },
+      {
+        matches: ['*://live.bilibili.com/*'],
+        exclude_matches: ['*://live.bilibili.com/p/html/live-fansmedal-wall/*'],
+        js: ['./dist/inject/liveTheme.js'],
+        run_at: 'document_start',
         world: 'MAIN',
       },
     ],
@@ -141,11 +148,22 @@ export async function getManifest() {
     manifest.browser_specific_settings = {
       gecko: {
         id: 'bewlybewly-euphonium@takina610.github.io',
+        strict_min_version: '145.0',
         'data_collection_permissions': {
           'required': ['none'],
         },
       },
     }
+  }
+  else if (isSafari) {
+    manifest.browser_specific_settings = {
+      safari: {
+        strict_min_version: '18.4',
+      },
+    }
+  }
+  else {
+    manifest.minimum_chrome_version = '140'
   }
 
   return manifest

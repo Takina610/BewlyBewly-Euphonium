@@ -1,153 +1,225 @@
-import { usePreferredDark } from '@vueuse/core'
+import { effectScope } from 'vue'
 
 import { settings } from '~/logic'
 import { runWhenIdle } from '~/utils/lazyLoad'
-import { isVideoOrBangumiPage, setCookie } from '~/utils/main'
+import { getCookie, isVideoOrBangumiPage, setCookie } from '~/utils/main'
 import { executeTimes } from '~/utils/timer'
 
-export function useDark() {
-  const isPreferredDark = usePreferredDark()
-  const currentSystemColorScheme = computed(() => isPreferredDark.value ? 'dark' : 'light')
-  const currentAppColorScheme = computed((): 'dark' | 'light' => {
-    // Slacking mode keeps the dark theme on: a light page under the dim overlay only reads as grey,
-    // and that grey is its own kind of tell. Runtime-only — `settings.theme` is never written, so the
-    // user's own choice is back the moment the mode goes off. The early half of this lives in
-    // `applySlackingClass`, which lands the same classes at `document_start` instead of at mount.
-    if (settings.value.slackingMode)
-      return 'dark'
+function readSystemDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function')
+    return false
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+}
 
-    if (settings.value.theme !== 'auto')
-      return settings.value.theme
-    else
-      return currentSystemColorScheme.value
-  })
-  const isDark = computed(() => currentAppColorScheme.value === 'dark')
-  /**
-   * 氛围光开着时，视频页的深浅色归它管（它强制暗色来衬光晕）。Bewly 若再写主题 cookie、发
-   * themeChange 事件、动 `bili_dark`，评论区字体和导航栏就会被拉到另一边——页面深色配浅色的字，
-   * 谁都看不清。只让出页面这部分：Bewly 自己 UI 的 dark 类照常管理。
-   */
-  const ambilightOwnsTheme = computed(() =>
-    settings.value.videoPageAmbilight && isVideoOrBangumiPage(),
-  )
-  let themeChangeTimer: NodeJS.Timeout | null = null
+function getSavedThemeCookie(): 'dark' | 'light' | null {
+  if (typeof document === 'undefined')
+    return null
+  const saved = getCookie('theme_style')
+  if (saved === 'dark' || saved === 'light')
+    return saved
+  return null
+}
 
-  // Watch for changes in the 'settings.value.theme' variable and add the 'dark' class to the 'mainApp' element
-  // to prevent some Unocss dark-specific styles from failing to take effect
-  watch(
-    // `slackingMode` belongs here because it overrides what the theme resolves to: without it, leaving
-    // the mode would keep the forced classes on until something else happened to change the theme.
-    // The ambilight flag belongs here too: when it turns off, the page theme comes back to Bewly.
-    () => [settings.value.theme, isPreferredDark.value, settings.value.slackingMode, ambilightOwnsTheme.value],
-    () => {
-      setAppAppearance()
-    },
-    { immediate: true },
-  )
+function ambilightOwnsTheme() {
+  return settings.value.videoPageAmbilight && isVideoOrBangumiPage()
+}
 
-  // use watchEffect instead of onMounted because onMounted is only aviailable in setup function
-  watchEffect(() => {
-    // Because some shadow dom may not be loaded when the page has already loaded, we need to wait until the page is idle
-    runWhenIdle(() => {
-      if (ambilightOwnsTheme.value)
-        return
+function syncDomAppearance(dark: boolean) {
+  if (typeof document === 'undefined')
+    return
 
-      if (isDark.value) {
-        setCookie('theme_style', 'dark', 365 * 10)
-        // TODO: find a better way implement this
-        themeChangeTimer = executeTimes(() => {
-          window.dispatchEvent(new CustomEvent('global.themeChange', { detail: 'dark' }))
-        }, 10, 500)
-      }
-      else {
-        setCookie('theme_style', 'light', 365 * 10)
-        themeChangeTimer = executeTimes(() => {
-          window.dispatchEvent(new CustomEvent('global.themeChange', { detail: 'light' }))
-        }, 10, 500)
-      }
+  const bewlyEl = document.querySelector('#bewly')
+  const docEl = document.documentElement
+
+  if (dark) {
+    bewlyEl?.classList.add('dark')
+    docEl.classList.add('dark')
+    nextTick(() => {
+      document.body?.classList.add('dark')
     })
-  })
-
-  /**
-   * Watch for changes in the 'settings.value.theme' variable and add the 'dark' class to the 'mainApp' element
-   * to prevent some Unocss dark-specific styles from failing to take effect
-   */
-  function setAppAppearance() {
-    if (themeChangeTimer)
-      clearInterval(themeChangeTimer)
-
-    if (isDark.value) {
-      document.querySelector('#bewly')?.classList.add('dark')
-      document.documentElement.classList.add('dark')
-      nextTick(() => {
-        document.body?.classList.add('dark')
-      })
-      // bili_dark is bilibili's official dark mode class
-      if (!ambilightOwnsTheme.value) {
-        document.documentElement.classList.add('bili_dark')
-        setCookie('theme_style', 'dark', 365 * 10)
-        window.dispatchEvent(new CustomEvent('global.themeChange', { detail: 'dark' }))
-      }
-    }
-    else {
-      document.querySelector('#bewly')?.classList?.remove('dark')
-      document.documentElement.classList.remove('dark')
-      nextTick(() => {
-        document.body?.classList.remove('dark')
-      })
-      if (!ambilightOwnsTheme.value) {
-        document.documentElement.classList.remove('bili_dark')
-        setCookie('theme_style', 'light', 365 * 10)
-        window.dispatchEvent(new CustomEvent('global.themeChange', { detail: 'light' }))
-      }
-    }
-
-    // Only used as a temporary solution, which will eventually be removed
-    // It seems like Bilibili already supports dark mode when the `bili_dark` class is added to the `html` element
-    // but it's not yet fully refined.
-    if (!ambilightOwnsTheme.value && currentAppColorScheme.value === 'dark') {
-      if (document.documentElement.classList.contains('bili_dark')) {
-        document.documentElement.classList.remove('bili_dark')
-      }
-    }
-    // else {
-    //   if (!document.documentElement.classList.contains('bili_dark')) {
-    //     document.documentElement.classList.add('bili_dark')
-    //   }
-    // }
+  }
+  else {
+    bewlyEl?.classList.remove('dark')
+    docEl.classList.remove('dark')
+    nextTick(() => {
+      document.body?.classList.remove('dark')
+    })
   }
 
-  /**
-   * Switches the theme outright, with no animation.
-   *
-   * This used to run inside a view transition with a circular clip-path reveal, and that reveal was
-   * what flashed: with a view transition the browser puts a snapshot of the *old* page on screen and
-   * plays the new state in over it, so switching to dark necessarily shows the light page after the
-   * click — and the longer the page takes to snapshot (a video page with comments and a player takes
-   * a while), the longer that light stays. The clip-path itself never even showed: it was aimed at
-   * `::view-transition-old(root)`, which paints *under* `::view-transition-new(root)`, so the only
-   * thing on screen was the browser's own cross-fade.
-   *
-   * The classes are applied here rather than left to the watcher so the switch lands in the same task
-   * as the click — one frame, nothing in between.
-   */
-  function toggleDark(_e: MouseEvent) {
-    // While slacking mode forces the theme, a switch here would write a choice that cannot take
-    // effect. Both callers (dock, sidebar) hide themselves in that state; this covers anything that
-    // reaches it anyway, so the setting is never silently changed behind the user's back.
-    if (settings.value.slackingMode)
-      return
+  // Only used as a temporary solution, which will eventually be removed
+  // It seems like Bilibili already supports dark mode when the `bili_dark` class is added to the `html` element
+  // but it's not yet fully refined.
+  if (!ambilightOwnsTheme() && docEl.classList.contains('bili_dark'))
+    docEl.classList.remove('bili_dark')
 
-    if (currentAppColorScheme.value !== currentSystemColorScheme.value)
-      settings.value.theme = 'auto'
-    else
-      settings.value.theme = isPreferredDark.value ? 'light' : 'dark'
+  docEl.setAttribute('data-bewly-theme', dark ? 'dark' : 'light')
+}
 
-    setAppAppearance()
-  }
+function createDarkState() {
+  const scope = effectScope(true)
+  return scope.run(() => {
+    const isPreferredDark = ref(readSystemDark())
+    const isSettingsReady = ref(false)
+    const isDocumentLoading = ref(typeof document !== 'undefined' && document.readyState === 'loading')
+    let themeChangeTimer: NodeJS.Timeout | null = null
+    let idleTask: { dispose: () => void } | null = null
+    let didAttachLoadingListeners = false
+
+    const refreshSystemDark = () => {
+      isPreferredDark.value = readSystemDark()
+    }
+
+    settings.ready.finally(() => {
+      isSettingsReady.value = true
+      refreshSystemDark()
+    })
+
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      mediaQuery?.addEventListener?.('change', (event) => {
+        isPreferredDark.value = event.matches
+      })
+    }
+
+    const ensureLoadingListeners = () => {
+      if (didAttachLoadingListeners || typeof document === 'undefined' || document.readyState !== 'loading')
+        return
+      didAttachLoadingListeners = true
+
+      const onReadyStateChange = () => {
+        refreshSystemDark()
+        if (document.readyState !== 'loading') {
+          isDocumentLoading.value = false
+          document.removeEventListener('readystatechange', onReadyStateChange)
+        }
+      }
+      document.addEventListener('readystatechange', onReadyStateChange)
+      document.addEventListener('DOMContentLoaded', () => {
+        refreshSystemDark()
+        isDocumentLoading.value = false
+      }, { once: true })
+    }
+
+    ensureLoadingListeners()
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('load', refreshSystemDark, { once: true })
+      window.addEventListener('pageshow', refreshSystemDark)
+    }
+
+    if (typeof requestAnimationFrame === 'function')
+      requestAnimationFrame(refreshSystemDark)
+
+    runWhenIdle(refreshSystemDark)
+
+    const currentSystemColorScheme = computed((): 'dark' | 'light' => isPreferredDark.value ? 'dark' : 'light')
+    const isThemeSettled = computed(() =>
+      settings.value.theme !== 'auto'
+      || (isSettingsReady.value && (isPreferredDark.value || !isDocumentLoading.value)),
+    )
+    const currentAppColorScheme = computed((): 'dark' | 'light' => {
+      if (settings.value.slackingMode)
+        return 'dark'
+      if (settings.value.theme !== 'auto')
+        return settings.value.theme
+
+      if (!isSettingsReady.value) {
+        const saved = getSavedThemeCookie()
+        if (saved)
+          return saved
+      }
+
+      if (isPreferredDark.value)
+        return 'dark'
+
+      if (isDocumentLoading.value) {
+        const saved = getSavedThemeCookie()
+        if (saved)
+          return saved
+      }
+
+      return 'light'
+    })
+    const isDark = computed(() => currentAppColorScheme.value === 'dark')
+
+    // Watch for changes in the resolved theme and update the '#bewly' / root classes and Bilibili theme cookie
+    watch(
+      () => [currentAppColorScheme.value, isThemeSettled.value && !ambilightOwnsTheme()] as const,
+      ([scheme, settled]) => {
+        if (themeChangeTimer) {
+          clearInterval(themeChangeTimer)
+          themeChangeTimer = null
+        }
+
+        syncDomAppearance(scheme === 'dark')
+
+        if (settled) {
+          setCookie('theme_style', scheme, 365 * 10)
+          window.dispatchEvent(new CustomEvent('global.themeChange', { detail: scheme }))
+        }
+      },
+      { immediate: true },
+    )
+
+    watch(
+      () => [currentAppColorScheme.value, isThemeSettled.value && !ambilightOwnsTheme()] as const,
+      ([scheme, settled]) => {
+        idleTask?.dispose()
+        idleTask = null
+
+        if (!settled)
+          return
+
+        // Because some shadow dom may not be loaded when the page has already loaded, we need to wait until the page is idle
+        idleTask = runWhenIdle(() => {
+          if (themeChangeTimer) {
+            clearInterval(themeChangeTimer)
+            themeChangeTimer = null
+          }
+          setCookie('theme_style', scheme, 365 * 10)
+          // TODO: find a better way implement this
+          themeChangeTimer = executeTimes(() => {
+            window.dispatchEvent(new CustomEvent('global.themeChange', { detail: scheme }))
+          }, 10, 500)
+        })
+      },
+      { immediate: true },
+    )
+
+    function toggleDark(_e: MouseEvent) {
+      if (settings.value.slackingMode)
+        return
+      if (currentAppColorScheme.value !== currentSystemColorScheme.value)
+        settings.value.theme = 'auto'
+      else
+        settings.value.theme = isPreferredDark.value ? 'light' : 'dark'
+      syncDomAppearance(isDark.value)
+    }
+
+    return {
+      isDark,
+      isDocumentLoading,
+      toggleDark,
+      refreshSystemDark,
+      ensureLoadingListeners,
+    }
+  })!
+}
+
+let darkState: ReturnType<typeof createDarkState> | null = null
+
+export function useDark() {
+  if (!darkState)
+    darkState = createDarkState()
+
+  if (typeof document !== 'undefined')
+    darkState.isDocumentLoading.value = document.readyState === 'loading'
+  darkState.ensureLoadingListeners()
+  darkState.refreshSystemDark()
+  syncDomAppearance(darkState.isDark.value)
 
   return {
-    isDark,
-    toggleDark,
+    isDark: darkState.isDark,
+    toggleDark: darkState.toggleDark,
   }
 }

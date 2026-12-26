@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { onKeyStroke } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { useToast } from 'vue-toastification'
+
+import { useToast } from '~/composables/useToast'
 
 /**
  * 一张「关键词 + 备注」的名单，用在哪一组过滤里由调用方的 v-model 决定。

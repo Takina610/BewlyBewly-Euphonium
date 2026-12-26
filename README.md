@@ -60,3 +60,13 @@ See [docs/CONTRIBUTING.md](https://github.com/Takina610/BewlyBewly-Euphonium/blo
 - [bilibili-ambilight](https://github.com/iceorange-dev/bilibili-ambilight) - The ambient light effect on video pages
 - [Ambient light for YouTube™](https://github.com/WesselKroos/youtube-ambilight) - The original project bilibili-ambilight was adapted from
 - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
+
+## License
+
+BewlyBewly! Ave Mujica licensed under [AGPLv3](./LICENSE), with three additional terms (according to Section 7 b, c, d):
+
+1. All copies or modified versions of this work shall retain prominent copyright notices and authorship attributions to the original source.
+
+2. Redistributions of modified versions must adopt distinguishable modifications to the software's name (e.g. by adding a "-Modified" suffix) to explicitly indicate altered status.
+
+3. Except with prior written consent from the copyright holder(s), the name(s) of the original author(s), associated material shall not be used to endorse or promote products derived from this software.

@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { onKeyStroke } from '@vueuse/core'
-import { useToast } from 'vue-toastification'
-
 import { useBewlyApp } from '~/composables/useAppProvider'
 import { FilterType, useFilter } from '~/composables/useFilter'
-import { LanguageType } from '~/enums/appEnums'
+import type { InfiniteLoadResult } from '~/composables/useInfiniteList'
+import { useInfiniteList } from '~/composables/useInfiniteList'
+import { useToast } from '~/composables/useToast'
+import { getBiliTranslationParams } from '~/contentScripts/biliTranslation'
 import type { GridLayoutType } from '~/logic'
 import { accessKey, settings } from '~/logic'
 import type { AppForYouResult, Item as AppVideoItem } from '~/models/video/appForYou'
-import { Type as ThreePointV2Type } from '~/models/video/appForYou'
 import type { forYouResult, Item as VideoItem } from '~/models/video/forYou'
 import api from '~/utils/api'
 import { TVAppKey } from '~/utils/authProvider'
+import { getTranslatedTitle, getTranslatedTitleLang } from '~/utils/biliTranslation'
 import { i18n } from '~/utils/i18n'
 import { notifyUserOnce } from '~/utils/notify'
 import { isVerticalVideo } from '~/utils/uriParse'
@@ -90,14 +90,26 @@ const gridClass = computed((): string => {
 
 const videoList = ref<VideoElement[]>([])
 const appVideoList = ref<AppVideoElement[]>([])
-const isLoading = ref<boolean>(false)
 const needToLoginFirst = ref<boolean>(false)
 const refreshIdx = ref<number>(1)
 const noMoreContent = ref<boolean>(false)
-const { handleReachBottom, handlePageRefresh, haveScrollbar, showUndoButton, handleUndoRefresh, handleForwardRefresh } = useBewlyApp()
-const activatedAppVideo = ref<AppVideoItem | null>()
-const showDislikeDialog = ref<boolean>(false)
-const selectedDislikeReason = ref<number>(1)
+const { handlePageRefresh, showUndoButton, handleUndoRefresh, handleForwardRefresh } = useBewlyApp()
+
+// 首次加载开始前不响应推荐模式的变化，设置读入时的变化由首次加载处理
+let hasStartedLoading = false
+
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const { loading: isLoading, restart } = useInfiniteList({
+  sentinel,
+  canLoadMore: () => hasStartedLoading && !needToLoginFirst.value,
+  load: getData,
+})
+watch(isLoading, (loading) => {
+  if (loading)
+    emit('beforeLoading')
+  else
+    emit('afterLoading')
+})
 
 // 修改缓存数据变量，添加前进状态变量
 const cachedVideoList = ref<VideoElement[]>([])
@@ -116,38 +128,7 @@ const hasForwardState = ref<boolean>(false)
 // 添加请求限制相关的变量
 const requestCount = ref<number>(0)
 const maxRequestsPerSession = 20 // 每个会话最多请求次数
-const requestThrottleTime = 300 // 请求间隔时间(毫秒)
-const lastRequestTime = ref<number>(0)
 const PAGE_SIZE = 30
-
-onKeyStroke((e: KeyboardEvent) => {
-  if (showDislikeDialog.value) {
-    const dislikeReasons = activatedAppVideo.value?.three_point_v2?.find(option => option.type === ThreePointV2Type.Dislike)?.reasons || []
-
-    if (e.key >= '0' && e.key <= '9') {
-      e.preventDefault()
-      dislikeReasons.forEach((reason) => {
-        if (dislikeReasons[Number(e.key) - 1] && reason.id === dislikeReasons[Number(e.key) - 1].id)
-          selectedDislikeReason.value = reason.id
-      })
-    }
-    else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      const currentIndex = dislikeReasons.findIndex(reason => selectedDislikeReason.value === reason.id)
-      if (currentIndex > 0)
-        selectedDislikeReason.value = dislikeReasons[currentIndex - 1].id
-    }
-    else if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      const currentIndex = dislikeReasons.findIndex(reason => selectedDislikeReason.value === reason.id)
-      if (currentIndex < dislikeReasons.length - 1)
-        selectedDislikeReason.value = dislikeReasons[currentIndex + 1].id
-    }
-  }
-})
-
-// 首次加载开始前不响应推荐模式的变化，设置读入时的变化由首次加载处理
-let hasStartedLoading = false
 
 watch(() => settings.value.recommendationMode, () => {
   if (!hasStartedLoading)
@@ -180,77 +161,50 @@ onActivated(() => {
   initPageAction()
 })
 
-async function initData() {
+function initData() {
   videoList.value.length = 0
   appVideoList.value.length = 0
   resetRequestLimit() // 添加重置请求限制
-  await getData()
+  restart()
 }
 
 // 添加重置请求限制的方法
 function resetRequestLimit() {
   requestCount.value = 0
-  lastRequestTime.value = 0
 }
 
-async function getData() {
+async function getData(signal: AbortSignal): Promise<InfiniteLoadResult> {
   // 检查请求次数限制
   if (requestCount.value >= maxRequestsPerSession) {
     toast.info('已达到本次会话的请求上限，请刷新页面重试')
-    return
+    return 'done'
   }
 
-  // 检查请求频率限制
-  const now = Date.now()
-  if (now - lastRequestTime.value < requestThrottleTime) {
-    toast.info('请求过于频繁，请稍后再试')
-    return
-  }
-
-  emit('beforeLoading')
-  isLoading.value = true
-  lastRequestTime.value = now
   requestCount.value++
 
+  if (settings.value.recommendationMode === 'web')
+    return getRecommendVideos(signal)
+
   try {
-    if (settings.value.recommendationMode === 'web') {
-      await getRecommendVideos()
-    }
-    else {
-      try {
-        // 限制一次最多请求次数
-        await getAppRecommendVideos()
-      }
-      catch (error) {
-        console.error('App recommendation failed:', error)
-        // 切换到 web 模式并提示用户
-        if (settings.value.recommendationNoAutoSwitch === true) {
-          toast.warning('App推荐数据加载失败。你已开启禁用自动切换功能，因此并未自动切换到Web模式。')
-        }
-        else {
-          settings.value.recommendationMode = 'web'
-          toast.warning('App 推荐数据加载失败，已自动切换至 Web 模式')
-          await getRecommendVideos()
-        }
-      }
-    }
+    return await getAppRecommendVideos(signal)
   }
-  finally {
-    isLoading.value = false
-    emit('afterLoading')
+  catch (error) {
+    if (signal.aborted)
+      return 'more'
+    console.error('App recommendation failed:', error)
+    // 切换到 web 模式并提示用户
+    if (settings.value.recommendationNoAutoSwitch === true) {
+      toast.warning('App推荐数据加载失败。你已开启禁用自动切换功能，因此并未自动切换到Web模式。')
+      throw error
+    }
+    // 推荐模式的 watch 会清空列表并从头加载
+    settings.value.recommendationMode = 'web'
+    toast.warning('App推荐数据加载失败，已自动切换至Web模式')
+    return 'more'
   }
 }
 
 function initPageAction() {
-  handleReachBottom.value = async () => {
-    if (isLoading.value)
-      return
-    if (noMoreContent.value)
-      return
-
-    getData()
-  }
-
   handlePageRefresh.value = async () => {
     if (isLoading.value)
       return
@@ -316,11 +270,23 @@ function initPageAction() {
   }
 }
 
-async function getRecommendVideos() {
+// 停用时被中止的加载只清掉自己塞进去的骨架占位，以免切回来时一直显示；其余情况清掉所有未填上的占位
+function removePendingVideos<T extends { item?: unknown }>(list: Ref<T[]>, pendingVideos: T[], signal: AbortSignal) {
+  if (signal.aborted) {
+    const pendingSet = new Set(pendingVideos)
+    list.value = list.value.filter(video => !pendingSet.has(toRaw(video) as T))
+  }
+  else {
+    list.value = list.value.filter(video => video.item)
+  }
+}
+
+async function getRecommendVideos(signal: AbortSignal): Promise<InfiniteLoadResult> {
+  let pendingVideos: VideoElement[] = []
   try {
     let i = 0
     if (!filterFunc.value || videoList.value.length < PAGE_SIZE) {
-      const pendingVideos: VideoElement[] = Array.from({
+      pendingVideos = Array.from({
         length: videoList.value.length < PAGE_SIZE ? PAGE_SIZE - videoList.value.length : PAGE_SIZE,
       }, () => ({
         uniqueId: `unique-id-${(videoList.value.length || 0) + i++})}`,
@@ -334,17 +300,20 @@ async function getRecommendVideos() {
     const response: forYouResult = await api.video.getRecommendVideos({
       fresh_idx: currentRefreshIdx,
       ps: PAGE_SIZE,
+      ...getBiliTranslationParams(),
     })
+    if (signal.aborted)
+      return 'more'
 
     if (!response) {
       console.error('Failed to load web recommendations: Response is undefined')
       noMoreContent.value = true
-      return
+      return 'done'
     }
 
     if (!response.data) {
       noMoreContent.value = true
-      return
+      return 'done'
     }
 
     if (response.code === 0) {
@@ -403,48 +372,39 @@ async function getRecommendVideos() {
           }
         })
       }
+      return resData.length > 0 ? 'more' : 'empty'
     }
-    else if (response.code === 62011) {
+
+    if (response.code === 62011) {
       needToLoginFirst.value = true
+      return 'done'
     }
-    else {
-      // 其他错误码也应该停止加载，避免无限重试
-      console.error('API returned error code:', response.code, response.message)
-      noMoreContent.value = true
-      notifyUserOnce(i18n.global.t('common.load_failed'), 'error')
-    }
+
+    // 其他错误码也应该停止加载，避免无限重试
+    console.error('API returned error code:', response.code, response.message)
+    noMoreContent.value = true
+    notifyUserOnce(i18n.global.t('common.load_failed'), 'error')
+    return 'done'
   }
   catch (error) {
-    // 请求本身失败（断网、B 站报错）：列表会空着，不说明原因就跟没有内容一样。
-    // 也要立起停止标志：finally 里那段「填满首屏」的重试否则会一直重问同一个失败的接口。
+    if (signal.aborted)
+      return 'done'
     console.error('Failed to load recommendations:', error)
     noMoreContent.value = true
     notifyUserOnce(i18n.global.t('common.load_failed'), 'error')
+    return 'done'
   }
   finally {
-    const filledItems = videoList.value.filter(video => video.item)
-    videoList.value = filledItems
-
-    if (!needToLoginFirst.value && !noMoreContent.value) {
-      await nextTick()
-      if (!haveScrollbar() || filledItems.length < PAGE_SIZE || filledItems.length < 1) {
-        // 检查请求次数和频率限制
-        if (requestCount.value < maxRequestsPerSession && (Date.now() - lastRequestTime.value >= requestThrottleTime)) {
-          getRecommendVideos()
-        }
-        else if (requestCount.value >= maxRequestsPerSession) {
-          toast.info('已达到本次会话的请求上限')
-        }
-      }
-    }
+    removePendingVideos(videoList, pendingVideos, signal)
   }
 }
 
-async function getAppRecommendVideos() {
+async function getAppRecommendVideos(signal: AbortSignal): Promise<InfiniteLoadResult> {
+  let pendingVideos: AppVideoElement[] = []
   try {
     let i = 0
     if (!appFilterFunc.value || appVideoList.value.length < PAGE_SIZE) {
-      const pendingVideos: AppVideoElement[] = Array.from({
+      pendingVideos = Array.from({
         length: appVideoList.value.length < PAGE_SIZE ? PAGE_SIZE - appVideoList.value.length : PAGE_SIZE,
       }, () => ({
         uniqueId: `unique-id-${(appVideoList.value.length || 0) + i++})}`,
@@ -455,11 +415,13 @@ async function getAppRecommendVideos() {
 
     const response: AppForYouResult = await api.video.getAppRecommendVideos({
       access_key: accessKey.value,
-      s_locale: settings.value.language === LanguageType.Mandarin_TW || settings.value.language === LanguageType.Cantonese ? 'zh-Hant_TW' : 'zh-Hans_CN',
-      c_locate: settings.value.language === LanguageType.Mandarin_TW || settings.value.language === LanguageType.Cantonese ? 'zh-Hant_TW' : 'zh-Hans_CN',
+      s_locale: settings.value.biliTranslation === 'zh-Hant' ? 'zh-Hant_TW' : 'zh-Hans_CN',
+      c_locate: settings.value.biliTranslation === 'zh-Hant' ? 'zh-Hant_TW' : 'zh-Hans_CN',
       appkey: TVAppKey.appkey,
       idx: appVideoList.value.length > 0 ? appVideoList.value[appVideoList.value.length - 1].item?.idx : 1,
     })
+    if (signal.aborted)
+      return 'more'
 
     if (response.code === 0) {
       const resData = [] as AppVideoItem[]
@@ -501,27 +463,17 @@ async function getAppRecommendVideos() {
           }
         })
       }
+      return resData.length > 0 ? 'more' : 'empty'
     }
-    else if (response.code === 62011) {
+
+    if (response.code === 62011) {
       needToLoginFirst.value = true
+      return 'done'
     }
+    return 'empty'
   }
   finally {
-    const filledItems = appVideoList.value.filter(video => video.item)
-    appVideoList.value = filledItems
-
-    if (!needToLoginFirst.value) {
-      await nextTick()
-      if (!haveScrollbar() || filledItems.length < PAGE_SIZE || filledItems.length < 1) {
-        // 检查请求次数和频率限制
-        if (requestCount.value < maxRequestsPerSession && (Date.now() - lastRequestTime.value >= requestThrottleTime)) {
-          getAppRecommendVideos()
-        }
-        else if (requestCount.value >= maxRequestsPerSession) {
-          toast.info('已达到本次会话的请求上限')
-        }
-      }
-    }
+    removePendingVideos(appVideoList, pendingVideos, signal)
   }
 }
 
@@ -566,7 +518,8 @@ defineExpose({
           :video="video.item ? {
             id: video.item.id,
             duration: video.item.duration,
-            title: video.item.title,
+            title: getTranslatedTitle(video.item),
+            titleLang: getTranslatedTitleLang(video.item, settings.biliTranslation),
             cover: video.item.pic,
             author: {
               name: video.item.owner?.name || '',
@@ -579,6 +532,9 @@ defineExpose({
             publishedTimestamp: video.item.pubdate,
             bvid: video.item.bvid,
             cid: video.item.cid,
+            goto: video.item.goto,
+            trackId: video.item.track_id,
+            dislikeSwitch: !!video.item.dislike_switch,
           } : undefined"
           show-preview
           :horizontal="gridLayout !== 'adaptive'"
@@ -619,6 +575,7 @@ defineExpose({
         <!-- :more-options="video.three_point_v2" -->
       </template>
     </div>
+    <div ref="sentinel" aria-hidden="true" h-1px />
 
     <Loading v-show="isLoading" />
     <!-- no more content -->
@@ -626,7 +583,7 @@ defineExpose({
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .grid-adaptive {
   --uno: "grid 2xl:cols-5 xl:cols-4 lg:cols-3 md:cols-2 sm:cols-1 cols-1 gap-5";
 }

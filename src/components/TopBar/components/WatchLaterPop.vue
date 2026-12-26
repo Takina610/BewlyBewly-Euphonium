@@ -174,7 +174,7 @@ function deleteWatchLaterItem(index: number, aid: number) {
                   :src="`${removeHttpFromUrl(
                     item.pic,
                   )}@256w_144h_1c`"
-                  :alt="item.title"
+                  alt=""
                   object-cover
                 >
                 <div
@@ -204,7 +204,7 @@ function deleteWatchLaterItem(index: number, aid: number) {
             </div>
 
             <!-- Description -->
-            <div min-w-0>
+            <div min-w-0 lang="zh-CN">
               <h3
                 class="keep-two-lines"
                 overflow="hidden"
@@ -229,7 +229,7 @@ function deleteWatchLaterItem(index: number, aid: number) {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .tab {
   --uno: "relative text-$bew-text-2";
 

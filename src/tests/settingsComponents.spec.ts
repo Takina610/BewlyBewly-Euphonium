@@ -19,6 +19,10 @@ import { SEARCH_PURIFY_ITEMS, SEARCH_RESULT_TYPES } from '~/constants/searchPuri
 import { VIDEO_POPUP_ITEMS } from '~/constants/videoPagePopups'
 import { settings } from '~/logic'
 
+import { useNativeDialogStubs } from './helpers/nativeDialog'
+
+useNativeDialogStubs()
+
 vi.mock('webextension-polyfill', () => {
   const browser = {
     runtime: { id: 'test-extension-id' },
@@ -262,6 +266,7 @@ for (const [name, tab] of takenOverTabs) {
       fallbackWarn: false,
     })
     const app = createApp(tab)
+    app.use(createPinia())
     app.use(i18n)
     app.use(components)
     app.mount(host)
@@ -285,7 +290,7 @@ for (const [name, tab] of takenOverTabs) {
 }
 
 /** Mounts one settings tab on its own, with the plugins the tabs assume are there. */
-async function mountTab(tab: any, options: { pinia?: boolean } = {}) {
+async function mountTab(tab: any) {
   host = document.createElement('div')
   document.body.appendChild(host)
 
@@ -300,8 +305,7 @@ async function mountTab(tab: any, options: { pinia?: boolean } = {}) {
   const app = createApp(tab)
   app.use(i18n)
   app.use(components)
-  if (options.pinia)
-    app.use(createPinia())
+  app.use(createPinia())
   app.mount(host)
   await nextTick()
 
@@ -477,7 +481,7 @@ it('keeps the speed boxes to digits, and their keys inside the box', async () =>
  * home feed's.
  */
 it('renders the trending filter switches of the home tab', async () => {
-  const app = await mountTab(HomeSettings, { pinia: true })
+  const app = await mountTab(HomeSettings)
 
   const html = host!.innerHTML
   expect(html).toContain('settings.group_trending_filters')
@@ -721,7 +725,7 @@ it('renders the video page cleanups in the video page tab, and its chips write t
  * lists only take up room once their switch is on (the same shape as the comment filter).
  */
 it('renders the search page purification group, and its chips write the keys', async () => {
-  const app = await mountTab(SearchPage, { pinia: true })
+  const app = await mountTab(SearchPage)
 
   settings.value.searchPurifyItems = []
   settings.value.searchBlockedTypes = []
@@ -773,7 +777,7 @@ it('renders the search page purification group, and its chips write the keys', a
  * purely textual mistake.
  */
 it('every settings tab imports the Settings/components components it uses', () => {
-  const sources = import.meta.glob('../components/**/*.vue', {
+  const sources = import.meta.glob('../components/Settings/**/*.vue', {
     eager: true,
     query: '?raw',
     import: 'default',

@@ -294,7 +294,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
                     :src="`${removeHttpFromUrl(
                       historyItem.cover,
                     )}@256w_144h_1c`"
-                    :alt="historyItem.title"
+                    alt=""
                     object-cover
                   >
                   <div
@@ -332,7 +332,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
                     :src="`${removeHttpFromUrl(
                       historyItem.cover,
                     )}@256w_144h_1c`"
-                    :alt="historyItem.title"
+                    alt=""
                     bg="contain"
                   >
                   <div
@@ -373,7 +373,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
                       : ''
                   }@256w_144h_1c`"
                   object-cover
-                  :alt="historyItem.title"
+                  alt=""
                   bg="contain"
                 >
               </div>
@@ -386,6 +386,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
                 overflow="hidden"
                 text="ellipsis"
                 break-anywhere
+                lang="zh-CN"
               >
                 {{ historyItem.title }}
               </h3>
@@ -394,6 +395,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
                   :href="`https://space.bilibili.com/${historyItem.author_mid}`"
                   :title="historyItem.author_name"
                   type="topBar"
+                  lang="zh-CN"
                   truncate
                 >
                   {{ historyItem.author_name }}
@@ -431,7 +433,7 @@ function deleteHistoryItem(index: number, historyItem: HistoryItem) {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .tab {
   --uno: "relative text-$bew-text-2";
 

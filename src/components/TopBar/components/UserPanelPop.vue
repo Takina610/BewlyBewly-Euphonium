@@ -3,28 +3,28 @@ import DOMPurify from 'dompurify'
 import { useI18n } from 'vue-i18n'
 
 import { settings } from '~/logic'
+import type { UserInfo } from '~/models/user/userInfo'
+import { useSessionStore } from '~/stores/sessionStore'
 import api from '~/utils/api'
-import { revokeAccessKey } from '~/utils/authProvider'
 import { exactNumberFormatter, numFormatter } from '~/utils/dataFormatter'
 import { LV0_ICON, LV1_ICON, LV2_ICON, LV3_ICON, LV4_ICON, LV5_ICON, LV6_ICON, LV6_LIGHTNING_ICON } from '~/utils/lvIcons'
-import { getCSRF, getUserID, isHomePage } from '~/utils/main'
+import { isHomePage } from '~/utils/main'
 
-import type { UserInfo, UserStat } from '../types'
+import type { UserStat } from '../types'
 
 const props = defineProps<{
   userInfo: UserInfo
 }>()
 
 const { t } = useI18n()
+const session = useSessionStore()
 
 /** 这几个数字按「数量精确显示」决定写成 `142.9万` 还是 `1,429,271`。 */
 function formatCount(value: number | string): string {
   return settings.value.showExactCounts ? exactNumberFormatter(value) : numFormatter(value)
 }
 
-const mid = computed(() => {
-  return getUserID()
-})
+const mid = computed(() => props.userInfo.mid)
 
 const otherLinks = computed((): { name: string, url: string, icon: string }[] => {
   return [
@@ -90,12 +90,8 @@ onMounted(() => {
 })
 
 async function logout() {
-  revokeAccessKey()
-  api.auth.logout({
-    biliCSRF: getCSRF(),
-  }).then(() => {
-    location.reload()
-  })
+  await session.logout()
+  location.reload()
 }
 
 const levelIcons: string[] = [
@@ -323,7 +319,7 @@ function handleClickChannel() {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .level :deep(svg) {
   --uno: "w-25px h-16px";
 }
@@ -337,7 +333,7 @@ function handleClickChannel() {
   --uno: "bg-$bew-fill-alt hover:bg-$bew-fill-2";
   --uno: "shadow-[var(--bew-shadow-edge-glow-1),var(--bew-shadow-1)]";
 
-  > * {
+  & > * {
     --uno: "transition-all duration-300";
   }
 

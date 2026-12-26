@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { useBewlyApp } from '~/composables/useAppProvider'
 import { FilterType, useFilter } from '~/composables/useFilter'
+import type { InfiniteLoadResult } from '~/composables/useInfiniteList'
+import { useInfiniteList } from '~/composables/useInfiniteList'
+import { getBiliTranslationParams } from '~/contentScripts/biliTranslation'
 import type { GridLayoutType } from '~/logic'
+import { settings } from '~/logic'
 import type { List as VideoItem, TrendingResult } from '~/models/video/trending'
 import api from '~/utils/api'
+import { getTranslatedTitle, getTranslatedTitleLang } from '~/utils/biliTranslation'
 
 // https://github.com/starknt/BewlyBewly/blob/fad999c2e482095dc3840bb291af53d15ff44130/src/contentScripts/views/Home/components/ForYou.vue#L16
 interface VideoElement {
@@ -61,13 +66,20 @@ const gridClass = computed((): string => {
   return 'grid-one-column'
 })
 const videoList = ref<VideoElement[]>([])
-const isLoading = ref<boolean>(false)
 const pn = ref<number>(1)
 const noMoreContent = ref<boolean>(false)
-const { handleReachBottom, handlePageRefresh, haveScrollbar } = useBewlyApp()
+const { handlePageRefresh } = useBewlyApp()
+
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const { loading: isLoading, restart } = useInfiniteList({ sentinel, load: getTrendingVideos })
+watch(isLoading, (loading) => {
+  if (loading)
+    emit('beforeLoading')
+  else
+    emit('afterLoading')
+})
 
 onMounted(() => {
-  initData()
   initPageAction()
 })
 
@@ -75,84 +87,70 @@ onActivated(() => {
   initPageAction()
 })
 
-async function initData() {
+function initData() {
   noMoreContent.value = false
   videoList.value.length = 0
   pn.value = 1
-  await getData()
-}
-
-async function getData() {
-  emit('beforeLoading')
-  isLoading.value = true
-  try {
-    await getTrendingVideos()
-  }
-  finally {
-    isLoading.value = false
-    emit('afterLoading')
-  }
+  restart()
 }
 
 function initPageAction() {
-  handleReachBottom.value = async () => {
-    if (!isLoading.value)
-      await getData()
-  }
-
-  handlePageRefresh.value = async () => {
+  handlePageRefresh.value = () => {
     initData()
   }
 }
 
-async function getTrendingVideos() {
-  if (noMoreContent.value)
-    return
+async function getTrendingVideos(signal: AbortSignal): Promise<InfiniteLoadResult> {
+  let i = 0
+  // https://github.com/starknt/BewlyBewly/blob/fad999c2e482095dc3840bb291af53d15ff44130/src/contentScripts/views/Home/components/ForYou.vue#L208
+  const pendingVideos: VideoElement[] = Array.from({ length: 30 }, () => ({
+    uniqueId: `unique-id-${(videoList.value.length || 0) + i++})}`,
+  } satisfies VideoElement))
+  let lastVideoListLength = videoList.value.length
+  videoList.value.push(...pendingVideos)
 
   try {
-    let i = 0
-    // https://github.com/starknt/BewlyBewly/blob/fad999c2e482095dc3840bb291af53d15ff44130/src/contentScripts/views/Home/components/ForYou.vue#L208
-    const pendingVideos: VideoElement[] = Array.from({ length: 30 }, () => ({
-      uniqueId: `unique-id-${(videoList.value.length || 0) + i++})}`,
-    } satisfies VideoElement))
-    let lastVideoListLength = videoList.value.length
-    videoList.value.push(...pendingVideos)
-
     const response: TrendingResult = await api.video.getPopularVideos({
-      pn: pn.value++,
+      pn: pn.value,
       ps: 30,
+      ...getBiliTranslationParams(),
+    })
+    if (signal.aborted)
+      return 'more'
+    if (response.code !== 0)
+      throw new Error(`getPopularVideos failed with code ${response.code}`)
+
+    pn.value++
+    noMoreContent.value = response.data.no_more
+
+    const resData = [] as VideoItem[]
+
+    response.data.list.forEach((item: VideoItem) => {
+      if (!filterFunc.value || filterFunc.value(item))
+        resData.push(item)
     })
 
-    if (response.code === 0) {
-      noMoreContent.value = response.data.no_more
-
-      const resData = [] as VideoItem[]
-
-      response.data.list.forEach((item: VideoItem) => {
-        if (!filterFunc.value || filterFunc.value(item))
-          resData.push(item)
-      })
-
-      // when videoList has length property, it means it is the first time to load
-      if (!videoList.value.length) {
-        videoList.value = resData.map(item => ({ uniqueId: `${item.aid}`, item }))
-      }
-      else {
-        resData.forEach((item) => {
-          videoList.value[lastVideoListLength++] = {
-            uniqueId: `${item.aid}`,
-            item,
-          }
-        })
-      }
-
-      if (!haveScrollbar() && !noMoreContent.value) {
-        getTrendingVideos()
-      }
+    // when videoList has length property, it means it is the first time to load
+    if (!videoList.value.length) {
+      videoList.value = resData.map(item => ({ uniqueId: `${item.aid}`, item }))
     }
+    else {
+      resData.forEach((item) => {
+        videoList.value[lastVideoListLength++] = {
+          uniqueId: `${item.aid}`,
+          item,
+        }
+      })
+    }
+
+    if (noMoreContent.value)
+      return 'done'
+    return resData.length > 0 ? 'more' : 'empty'
   }
   finally {
-    videoList.value = videoList.value.filter(video => video.item)
+    // 被中止时列表已经属于刷新后的加载，不能动
+    if (!signal.aborted)
+      videoList.value = videoList.value.filter(video => video.item)
   }
 }
 
@@ -172,7 +170,8 @@ defineExpose({ initData })
         :video="video.item ? {
           id: Number(video.item.aid),
           duration: video.item.duration,
-          title: video.item.title,
+          title: getTranslatedTitle(video.item),
+          titleLang: getTranslatedTitleLang(video.item, settings.biliTranslation),
           desc: video.item.desc,
           cover: video.item.pic,
           author: {
@@ -191,10 +190,11 @@ defineExpose({ initData })
         :horizontal="gridLayout !== 'adaptive'"
       />
     </div>
+    <div ref="sentinel" aria-hidden="true" h-1px />
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .grid-adaptive {
   --uno: "grid 2xl:cols-5 xl:cols-4 lg:cols-3 md:cols-2 sm:cols-1 cols-1 gap-5";
 }

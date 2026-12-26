@@ -6,8 +6,8 @@
 export function getCookie(name: string): string {
   const value = `; ${document.cookie}`
   const parts: Array<string> = value.split(`; ${name}=`)
-  if (parts.length === 2)
-    return parts?.pop()?.split(';').shift() || ''
+  if (parts.length >= 2)
+    return parts.pop()?.split(';').shift() || ''
   return ''
 }
 
@@ -20,14 +20,15 @@ export function setCookie(name: string, value: any, expDays: number) {
   const date = new Date()
   date.setTime(date.getTime() + expDays * 24 * 60 * 60 * 1000)
   const expires = `expires=${date.toUTCString()}`
-  document.cookie = `${name}=${value}; ${expires}; domain=.bilibili.com; path=/`
+  const hostname = typeof location !== 'undefined' ? location.hostname : ''
+  if (hostname === 'bilibili.com' || hostname.endsWith('.bilibili.com')) {
+    if (hostname !== 'bilibili.com')
+      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
+    document.cookie = `${name}=${value}; ${expires}; domain=.bilibili.com; path=/`
+    return
+  }
+  document.cookie = `${name}=${value}; ${expires}; path=/`
 }
-
-/**
- * Get current login user id
- * @returns userId
- */
-export const getUserID = (): string => getCookie('DedeUserID')
 
 /**
  * Get csrf token
@@ -144,17 +145,50 @@ export function delay(ms: number) {
   })
 }
 
+// B站海外站的语言前缀，区分大小写
+const BILI_LANG_PREFIXES = ['en', 'th', 'vi', 'id', 'ja', 'zh-Hant', 'zh-Hans', 'ar', 'pt', 'es', 'tr', 'ru', 'ms'] as const
+export type BiliLang = typeof BILI_LANG_PREFIXES[number]
+
+export function isBiliLang(value: string): value is BiliLang {
+  return (BILI_LANG_PREFIXES as readonly string[]).includes(value)
+}
+
+/**
+ * 去掉B站海外站的语言前缀，如 `/en/video/…` → `/video/…`，以便按原有路径匹配页面
+ * @param url the url to normalize
+ * @returns the url without the language prefix, or the original url if it has none
+ */
+export function stripBiliLangPrefix(url: string = location.href): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  }
+  catch {
+    return url
+  }
+  if (!/(?:^|\.)bilibili\.com$/.test(parsed.hostname))
+    return url
+
+  const [, firstSegment, ...restSegments] = parsed.pathname.split('/')
+  if (!isBiliLang(firstSegment))
+    return url
+
+  parsed.pathname = `/${restSegments.join('/')}`
+  return parsed.href
+}
+
 /**
  * Check if the current page is the home page
  * @param url the url to check
  * @returns true if the current page is the home page
  */
 export function isHomePage(url: string = location.href): boolean {
+  url = stripBiliLangPrefix(url)
   if (
-    /https?:\/\/(?:www\.)?bilibili.com\/?(?:#\/?)?$/.test(url)
-    || /https?:\/\/(?:www\.)?bilibili.com\/index\.html$/.test(url)
-    || /https?:\/\/(?:www\.)?bilibili.com\/\?spm_id_from=.*/.test(url)
-    || /https?:\/\/www\.bilibili\.com\/\?.*$/.test(url)
+    /^https?:\/\/(?:www\.)?bilibili\.com\/?(?:#\/?)?$/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/index\.html$/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/\?spm_id_from=.*/.test(url)
+    || /^https?:\/\/www\.bilibili\.com\/\?.*$/.test(url)
   ) {
     return true
   }
@@ -183,16 +217,17 @@ export function isLiveRoomPage(url: string = location.href): boolean {
  * @returns true if the current page is a video or bangumi page
  */
 export function isVideoOrBangumiPage(url: string = location.href): boolean {
+  url = stripBiliLangPrefix(url)
   if (
     // video page
-    /https?:\/\/(?:www\.)?bilibili\.com\/(?:video|list)\/.*/.test(url)
+    /^https?:\/\/(?:www\.)?bilibili\.com\/(?:video|list)\/.*/.test(url)
     // anime playback & movie page
-    || /https?:\/\/(?:www\.)?bilibili\.com\/bangumi\/play\/.*/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/bangumi\/play\/.*/.test(url)
     // watch later playlist
-    || /https?:\/\/(?:www\.)?bilibili\.com\/list\/watchlater\?bvid.*/.test(url)
-    || /https?:\/\/(?:www\.)?bilibili\.com\/watchlater\/list.*/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/list\/watchlater\?bvid.*/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/watchlater\/list.*/.test(url)
     // favorite playlist
-    || /https?:\/\/(?:www\.)?bilibili\.com\/list\/ml.*/.test(url)
+    || /^https?:\/\/(?:www\.)?bilibili\.com\/list\/ml.*/.test(url)
   ) {
     return true
   }
@@ -205,12 +240,35 @@ export function isVideoOrBangumiPage(url: string = location.href): boolean {
  * @returns true if the current page is the notifications page
  */
 export function isNotificationPage(url: string = location.href): boolean {
+  url = stripBiliLangPrefix(url)
   if (
-    /https?:\/\/message\.bilibili\.com\.*/.test(url)
+    /^https?:\/\/message\.bilibili\.com\.*/.test(url)
   ) {
     return true
   }
   return false
+}
+
+/**
+ * Check if the current page is a live page
+ * @param url the url to check
+ * @returns true if the current page is a live page
+ */
+export function isLivePage(url: string = location.href): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(stripBiliLangPrefix(url))
+  }
+  catch {
+    return false
+  }
+  if (parsed.hostname !== 'live.bilibili.com')
+    return false
+  if (parsed.pathname.startsWith('/p/html/') || parsed.pathname.startsWith('/blackboard/'))
+    return false
+  if (parsed.searchParams.get('liteVersion') === 'true')
+    return false
+  return true
 }
 
 /**

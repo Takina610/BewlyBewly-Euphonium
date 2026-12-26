@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import browser from 'webextension-polyfill'
 
-import { defaultGridLayout, defaultSidePanel, gridLayout, originalSettings, settings, sidePanel } from '~/logic'
+import { defaultGridLayout, defaultSidePanel, gridLayout, inlineLocalWallpapers, originalSettings, pruneLocalWallpapers, settings, sidePanel, storeInlineWallpapers } from '~/logic'
 
 import { version } from '../../../../package.json'
 
@@ -34,16 +34,17 @@ function handleImportSettings() {
         input.value = ''
 
         const reader = new FileReader()
-        reader.onload = (event: Event) => {
+        reader.onload = async (event: Event) => {
           const fileReaderTarget = event.target as FileReader
           const fileContent = fileReaderTarget.result as string
-          const jsonObject = JSON.parse(fileContent) as any
+          const jsonObject = await storeInlineWallpapers(JSON.parse(fileContent)) as any
 
           // Merge the new settings with the existing settings
           Object.keys(jsonObject).forEach((key) => {
             if (key in settings.value)
               (settings.value as any)[key] = jsonObject[key]
           })
+          pruneLocalWallpapers(settings.value)
 
           // The home page's layout and side panel live outside `settings`; old exports without
           // them simply leave them alone
@@ -62,11 +63,11 @@ function handleImportSettings() {
   }
 }
 
-function handleExportSettings() {
+async function handleExportSettings() {
   // Everything the import can put back: `settings` plus the two home page preferences kept
   // in their own storage keys
   const jsonStr = JSON.stringify({
-    ...settings.value,
+    ...await inlineLocalWallpapers(settings.value),
     gridLayout: gridLayout.value,
     sidePanel: sidePanel.value,
   })
@@ -89,6 +90,7 @@ function handleResetSettings() {
     settings.value = { ...originalSettings }
     gridLayout.value = { ...defaultGridLayout }
     sidePanel.value = { ...defaultSidePanel }
+    pruneLocalWallpapers(settings.value)
   }
 }
 
@@ -239,19 +241,15 @@ async function checkGitHubRelease() {
           哔哩哔哩私有API使用声明
         </Button>
 
-        <Dialog
+        <DialogBox
           v-if="dialogVisible.bilibiliPrivateAPIUsage"
-          width="90%"
-          max-width="740px"
-          content-height="70vh"
-          content-max-height="700px"
-          append-to-bewly-body
-          @close="dialogVisible.bilibiliPrivateAPIUsage = false"
+          open
+          width="min(90%, 740px)"
+          body-height="min(70vh, 700px)"
+          @closed="dialogVisible.bilibiliPrivateAPIUsage = false"
         >
           <template #title>
-            <div text-xl font-bold>
-              哔哩哔哩私有API使用声明
-            </div>
+            哔哩哔哩私有API使用声明
           </template>
 
           <div>
@@ -275,13 +273,13 @@ async function checkGitHubRelease() {
               若阁下无法理解或不同意上述声明，请从浏览器中移除本扩展。
             </p>
           </div>
-        </Dialog>
+        </DialogBox>
       </section>
     </div>
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .btn {
   --b-button-color: var(--bew-fill-1);
   --b-button-color-hover: var(--bew-fill-2);

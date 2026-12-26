@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useToast } from 'vue-toastification'
 
 import { useBewlyApp } from '~/composables/useAppProvider'
+import { useToast } from '~/composables/useToast'
 import { Type as ThreePointV2Type } from '~/models/video/appForYou'
 import { getCSRF, openLinkToNewTab } from '~/utils/main'
 
 import type { Video } from '../types'
-import { blockUploader, VideoMoreCommand } from '../utils'
+import { blockUploader, getWebDislikeReasonId, sendWebDislikeFeedback, VideoMoreCommand } from '../utils'
 import DislikeDialog from './components/DislikeDialog.vue'
 
 const props = defineProps<{
@@ -57,13 +57,14 @@ function scrollToBottom() {
 
 const getVideoType = inject<() => string>('getVideoType')!
 
-const videoOptions = reactive<{ id: VideoMoreCommand, name: string }[]>([
-  { id: VideoMoreCommand.NotInterestedVideo, name: '不感兴趣（仅在app推荐模式下有效）' },
-  { id: VideoMoreCommand.NotInterestedUploader, name: '不想看此UP主（仅在app推荐模式下有效）' },
+const { t } = useI18n()
+
+const videoOptions = computed((): { id: VideoMoreCommand, name: string }[] => [
+  { id: VideoMoreCommand.NotInterestedVideo, name: t('video_card.operation.not_interested') },
+  { id: VideoMoreCommand.NotInterestedUploader, name: t('video_card.operation.not_interested_in_uploader') },
   { id: VideoMoreCommand.BlockUploader, name: '一键拉黑' },
 ])
 
-const { t } = useI18n()
 const showContextMenu = ref<boolean>(false)
 const showDislikeDialog = ref<boolean>(false)
 const showPipWindow = ref<boolean>(false)
@@ -130,8 +131,8 @@ onMounted(() => {
 })
 
 async function handleMoreCommand(command: VideoMoreCommand) {
+  const toast = useToast()
   if (command === VideoMoreCommand.BlockUploader) {
-    const toast = useToast()
     const authorMid = Array.isArray(props.video.author)
       ? props.video.author[0]?.mid
       : props.video.author?.mid
@@ -142,9 +143,25 @@ async function handleMoreCommand(command: VideoMoreCommand) {
     else {
       toast.error('拉黑失败')
     }
+    return
   }
-  else {
+
+  const reasonId = getWebDislikeReasonId(props.video, command)
+  if (!reasonId) {
     handleRemoved({ dislikeReasonId: command })
+    return
+  }
+
+  try {
+    const res = await sendWebDislikeFeedback(props.video, reasonId)
+    if (res.code === 0)
+      handleRemoved({ dislikeReasonId: command })
+    else
+      toast.error(res.message)
+  }
+  catch (error) {
+    console.error(error)
+    toast.error(t('common.operation_failed'))
   }
 }
 
@@ -314,7 +331,7 @@ function handleRemoved(selectedOpt?: { dislikeReasonId: number }) {
       v-model="showDislikeDialog"
       :video="video"
       @close="handleClose"
-      @removed="handleRemoved"
+      @removed="emit('removed', $event)"
     />
 
     <PipWindow
@@ -325,7 +342,7 @@ function handleRemoved(selectedOpt?: { dislikeReasonId: number }) {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .context-menu-item {
   --uno: "hover:bg-$bew-fill-2 text-sm px-2.5 py-1.75 rounded-$bew-radius-half cursor-pointer";
   --uno: "flex items-center";
@@ -347,18 +364,12 @@ function handleRemoved(selectedOpt?: { dislikeReasonId: number }) {
 }
 
 .context-menu-list {
-  max-height: calc(80vh - 40px); // 为指示器留出空间
+  max-height: calc(80vh - 40px); /* 为指示器留出空间 */
   overflow-y: auto;
   padding: 4px 0;
 
   /* 完全隐藏滚动条 */
-  -ms-overflow-style: none; /* IE 和 Edge */
-  scrollbar-width: none; /* Firefox */
-
-  /* 隐藏 Webkit 浏览器的滚动条 */
-  &::-webkit-scrollbar {
-    display: none;
-  }
+  scrollbar-width: none;
 }
 
 .scroll-indicator {
@@ -378,19 +389,19 @@ function handleRemoved(selectedOpt?: { dislikeReasonId: number }) {
     color: var(--bew-text-color-1);
     background: var(--bew-fill-2);
   }
+}
 
-  &-top {
-    top: 0;
-    border-top-left-radius: var(--bew-radius);
-    border-top-right-radius: var(--bew-radius);
-    box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-  }
+.scroll-indicator-top {
+  top: 0;
+  border-top-left-radius: var(--bew-radius);
+  border-top-right-radius: var(--bew-radius);
+  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+}
 
-  &-bottom {
-    bottom: 0;
-    border-bottom-left-radius: var(--bew-radius);
-    border-bottom-right-radius: var(--bew-radius);
-    box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.05);
-  }
+.scroll-indicator-bottom {
+  bottom: 0;
+  border-bottom-left-radius: var(--bew-radius);
+  border-bottom-right-radius: var(--bew-radius);
+  box-shadow: 0 -4px 6px -2px rgba(0, 0, 0, 0.05);
 }
 </style>

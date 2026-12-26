@@ -1,3 +1,5 @@
+import './helpers/visibleSentinel'
+
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref } from 'vue'
 import { createI18n } from 'vue-i18n'

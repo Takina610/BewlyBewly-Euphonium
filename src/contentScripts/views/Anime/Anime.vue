@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { useBewlyApp } from '~/composables/useAppProvider'
+import type { InfiniteLoadResult } from '~/composables/useInfiniteList'
+import { useInfiniteList } from '~/composables/useInfiniteList'
 import type { List as PopularAnimeItem, PopularAnimeResult } from '~/models/anime/popular'
 import type { ItemSubItem as RecommendationItem, RecommendationResult } from '~/models/anime/recommendation'
 import type { List as WatchListItem, WatchListResult } from '~/models/anime/watchList'
+import { useSessionStore } from '~/stores/sessionStore'
 import api from '~/utils/api'
 import { numFormatter } from '~/utils/dataFormatter'
-import { getUserID, openLinkToNewTab } from '~/utils/main'
+import { openLinkToNewTab } from '~/utils/main'
 
 import AnimeTimeTable from './components/AnimeTimeTable.vue'
 
@@ -15,11 +18,17 @@ const popularAnimeList = reactive<PopularAnimeItem[]>([])
 const cursor = ref<number>(0)
 const isLoadingAnimeWatchList = ref<boolean>()
 const isLoadingPopularAnime = ref<boolean>()
-const isLoadingRecommendAnime = ref<boolean>()
 const activatedSeasonId = ref<number>()
 const noMoreContent = ref<boolean>()
 const animeTimeTableRef = ref()
-const { handleReachBottom, handlePageRefresh } = useBewlyApp()
+const { handlePageRefresh } = useBewlyApp()
+const session = useSessionStore()
+
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const { loading: isLoadingRecommendAnime, restart } = useInfiniteList({
+  sentinel,
+  load: getRecommendAnimeList,
+})
 
 const isLoading = computed(() => {
   return isLoadingAnimeWatchList.value || isLoadingPopularAnime.value || isLoadingRecommendAnime.value
@@ -28,20 +37,11 @@ const isLoading = computed(() => {
 onMounted(() => {
   getAnimeWatchList()
   getPopularAnimeList()
-  getRecommendAnimeList()
 
   initPageAction()
 })
 
 function initPageAction() {
-  handleReachBottom.value = () => {
-    if (isLoadingRecommendAnime.value)
-      return
-    if (noMoreContent.value)
-      return
-
-    getRecommendAnimeList()
-  }
   handlePageRefresh.value = () => {
     if (isLoading.value)
       return
@@ -54,7 +54,7 @@ function initPageAction() {
 
     getAnimeWatchList()
     getPopularAnimeList()
-    getRecommendAnimeList()
+    restart()
     animeTimeTableRef.value?.refreshAnimeTimeTable()
   }
 }
@@ -62,7 +62,7 @@ function initPageAction() {
 function getAnimeWatchList() {
   isLoadingAnimeWatchList.value = true
   api.anime.getAnimeWatchList({
-    vmid: getUserID() ?? 0,
+    vmid: session.userID?.toString() ?? '',
     pn: 1,
     follow_status: 2,
     ps: 30,
@@ -81,30 +81,25 @@ function getAnimeWatchList() {
     })
 }
 
-function getRecommendAnimeList() {
-  isLoadingRecommendAnime.value = true
-  api.anime.getRecommendAnimeList({
+async function getRecommendAnimeList(signal: AbortSignal): Promise<InfiniteLoadResult> {
+  const response: RecommendationResult = await api.anime.getRecommendAnimeList({
     coursor: cursor.value,
   })
-    .then((response: RecommendationResult) => {
-      const {
-        code,
-        data: { items, coursor, has_next },
-      } = response
-      if (code === 0 && has_next) {
-        if (recommendAnimeList.length === 0)
-          Object.assign(recommendAnimeList, items[0].sub_items as RecommendationItem[])
-        else
-          recommendAnimeList.push(...items[0].sub_items)
+  if (signal.aborted)
+    return 'more'
+  if (response.code !== 0)
+    throw new Error(`getRecommendAnimeList failed with code ${response.code}`)
 
-        cursor.value = coursor
-      }
-      if (code === 0 && !has_next)
-        noMoreContent.value = true
-    })
-    .finally(() => {
-      isLoadingRecommendAnime.value = false
-    })
+  const { items, coursor, has_next } = response.data
+  const subItems: RecommendationItem[] = items[0]?.sub_items ?? []
+  recommendAnimeList.push(...subItems)
+  cursor.value = coursor
+
+  if (!has_next) {
+    noMoreContent.value = true
+    return 'done'
+  }
+  return subItems.length > 0 ? 'more' : 'empty'
 }
 
 function getPopularAnimeList() {
@@ -127,7 +122,7 @@ function getPopularAnimeList() {
   <div>
     <div>
       <!-- Your Watchlist -->
-      <section v-if="getUserID()" class="anime-section">
+      <section v-if="session.userID" class="anime-section">
         <div flex justify-between items-center mb-6>
           <h3 text="3xl $bew-text-1" font="bold">
             {{ $t('anime.your_watch_list') }}
@@ -137,7 +132,7 @@ function getPopularAnimeList() {
             style="
               --b-button-shadow: var(--bew-shadow-1);
             "
-            @click="openLinkToNewTab(`https://space.bilibili.com/${getUserID() ?? 0}/bangumi`)"
+            @click="openLinkToNewTab(`https://space.bilibili.com/${session.userID ?? 0}/bangumi`)"
           >
             {{ $t('common.view_all') }}
           </Button>
@@ -281,6 +276,7 @@ function getPopularAnimeList() {
             important-mb-0
           />
         </div>
+        <div ref="sentinel" aria-hidden="true" h-1px />
       </section>
     </div>
 
@@ -292,7 +288,7 @@ function getPopularAnimeList() {
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .anime-section {
   --uno: "mb-8 mt-14 first:mt-0";
 }

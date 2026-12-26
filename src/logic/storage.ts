@@ -3,6 +3,9 @@ import type { wallpaperItem } from '~/constants/imgs'
 import { LIVE_CLEANUP_KEYS } from '~/constants/liveCleanup'
 import type { HomeSubPage } from '~/contentScripts/views/Home/types'
 import type { AppPage } from '~/enums/appEnums'
+import type { BiliTranslationSetting } from '~/utils/biliTranslation'
+
+import { migrateInlineWallpapers } from './wallpaper'
 
 export const storageDemo = useStorageLocal('webext-demo', 'Storage Demo')
 export const accessKey = useStorageLocal('accessKey', '')
@@ -13,6 +16,7 @@ export interface Settings {
   enableHorizontalScrolling: boolean
 
   language: string
+  biliTranslation: BiliTranslationSetting
   customizeFont: 'default' | 'recommend' | 'recommend-new' | 'custom'
   fontFamily: string
   danmakuFont: 'default' | 'override' | 'custom'
@@ -53,7 +57,7 @@ export interface Settings {
   disableDockGlowingEffect: boolean
   disableLightDarkModeSwitcherOnDock: boolean
   backToTopAndRefreshButtonsAreSeparated: boolean
-  enableUndoRefreshButton: boolean // 添加撤销刷新按钮配置项
+  enableUndoRefreshButton: boolean
 
   sidebarPosition: 'left' | 'right'
   autoHideSidebar: boolean
@@ -200,6 +204,7 @@ export interface Settings {
   showTopBar: boolean
   useOriginalBilibiliTopBar: boolean
   useOriginalBilibiliHomepage: boolean
+  enableLiveTopBar: boolean
 
   // Slacking mode (摸鱼模式)
   slackingMode: boolean
@@ -300,6 +305,7 @@ export const originalSettings: Settings = {
   enableHorizontalScrolling: false,
 
   language: '',
+  biliTranslation: 'original',
   customizeFont: 'recommend-new',
   fontFamily: '',
   danmakuFont: 'override',
@@ -339,7 +345,7 @@ export const originalSettings: Settings = {
   disableDockGlowingEffect: false,
   disableLightDarkModeSwitcherOnDock: false,
   backToTopAndRefreshButtonsAreSeparated: true,
-  enableUndoRefreshButton: false,
+  enableUndoRefreshButton: true,
 
   sidebarPosition: 'right',
   autoHideSidebar: false,
@@ -449,6 +455,7 @@ export const originalSettings: Settings = {
   showTopBar: true,
   useOriginalBilibiliTopBar: false,
   useOriginalBilibiliHomepage: false,
+  enableLiveTopBar: true,
 
   // Slacking mode (摸鱼模式)
   slackingMode: false,
@@ -504,7 +511,7 @@ export const originalSettings: Settings = {
   liveBlockRoomFeed: true,
 }
 
-export const settings = useStorageLocal('settings', ref<Settings>(originalSettings), { mergeDefaults: true })
+export const settings = useStorageLocal('settings', ref<Settings>(originalSettings), { mergeDefaults: true, migrate: migrateInlineWallpapers })
 
 export type GridLayoutType = 'adaptive' | 'twoColumns' | 'oneColumn'
 

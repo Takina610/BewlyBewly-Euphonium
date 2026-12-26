@@ -5,6 +5,7 @@ export interface Video {
   duration?: number
   durationStr?: string
   title: string
+  titleLang?: string
   desc?: string
   cover: string
 
@@ -37,6 +38,10 @@ export interface Video {
   rank?: number
   type?: 'horizontal' | 'vertical' | 'bangumi'
   threePointV2: ThreePointV2[]
+  /** Web recommendations only: required to send "not interested" feedback */
+  trackId?: string
+  /** Web recommendations only: whether bilibili accepts "not interested" feedback for this video */
+  dislikeSwitch?: boolean
 
   badge?: {
     bgColor: string

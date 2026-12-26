@@ -1,3 +1,4 @@
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
@@ -83,6 +84,7 @@ function mountPanel() {
 
   const app = createApp(UserPanelPop, { userInfo: USER_INFO })
   app.use(createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', globalInjection: true, missingWarn: false, fallbackWarn: false }))
+  app.use(createPinia())
   app.use(components)
   app.provide('BEWLY_APP', provider())
   app.mount(host)

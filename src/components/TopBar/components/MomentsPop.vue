@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import Empty from '~/components/Empty.vue'
 import Loading from '~/components/Loading.vue'
 import Tooltip from '~/components/Tooltip.vue'
+import { useToast } from '~/composables/useToast'
 import type { TopBarLiveMomentResult } from '~/models/moment/topBarLiveMoment'
 import type { TopBarMomentResult } from '~/models/moment/topBarMoment'
 import api from '~/utils/api'
@@ -25,6 +26,7 @@ interface MomentCard {
 }
 
 const { t } = useI18n()
+const toast = useToast()
 
 const moments = reactive<MomentCard[]>([])
 const addedWatchLaterList = reactive<number[]>([])
@@ -251,7 +253,10 @@ function toggleWatchLater(aid: number) {
       .then((res) => {
         if (res.code === 0)
           addedWatchLaterList.push(aid)
+        else
+          toast.error(res.message)
       })
+      .catch(handleWatchLaterError)
   }
   else {
     api.watchlater.removeFromWatchLater({
@@ -263,8 +268,17 @@ function toggleWatchLater(aid: number) {
           addedWatchLaterList.length = 0
           Object.assign(addedWatchLaterList, addedWatchLaterList.filter(item => item !== aid))
         }
+        else {
+          toast.error(res.message)
+        }
       })
+      .catch(handleWatchLaterError)
   }
+}
+
+function handleWatchLaterError(error: unknown) {
+  console.error(error)
+  toast.error(t('common.operation_failed'))
 }
 
 defineExpose({
@@ -386,11 +400,12 @@ defineExpose({
               <ALink
                 :href="moment.authorJumpUrl"
                 type="topBar"
+                lang="zh-CN"
                 font-bold
               >
                 {{ moment.author }}
               </ALink>
-              <div overflow-hidden text-ellipsis break-anywhere>
+              <div overflow-hidden text-ellipsis break-anywhere lang="zh-CN">
                 {{ moment.title }}
               </div>
               <div
@@ -454,7 +469,7 @@ defineExpose({
   </div>
 </template>
 
-<style lang="scss" scoped>
+<style scoped>
 .tab {
   --uno: "relative text-$bew-text-2";
 

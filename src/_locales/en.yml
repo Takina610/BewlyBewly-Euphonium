@@ -24,9 +24,11 @@ common:
   added: Added
   performance_impact_warn: This feature may cause performance *DECREASE*!
   no_more_content: No more content now, owari da
+  operation_failed: Operation failed
 
   operation:
     add: Add
+    close: Close
     edit: Edit
     delete: Delete
     confirm: Confirm
@@ -128,6 +130,7 @@ settings:
   group_slacking_trigger: How to toggle
   group_slacking_content: Dimming & Content
   group_slacking_disguise: Tab disguise
+  group_live: Live site (experimental)
 
   # Settings buttons
   btn:
@@ -138,7 +141,7 @@ settings:
   # General
   touch_screen_optimization: Touch screen optimization
   touch_screen_optimization_desc: >
-    After this setting is turned on, like the top bar, you must click on items to view more information instead of hovering over them. (This feature is not supported by the old top bar.)
+    After this setting is turned on, like the top bar, you must click on items to view more information instead of hovering over them.
   chk_box:
     show: Show
     hidden: Hidden
@@ -329,6 +332,8 @@ settings:
   use_original_bilibili_topbar: Use the original bilibili top bar
   adapt_to_other_page_styles: Adapt to other page styles
   adapt_to_other_page_styles_desc: Adapt to some common pages to match with the BewlyBewly theme.
+  enable_live_topbar: Enable the top bar on the live site
+  enable_live_topbar_desc: Show BewlyBewly's top bar and sidebar on live.bilibili.com, and keep its pages in sync with BewlyBewly's light / dark mode. Live pages that are already open need a refresh for the change to take effect.
   # Bilibili Evolved
   follow_bilibili_evolved_color: Follow the Bilibili Evolved theme color
   follow_bilibili_evolved_color_desc: After changing the theme color in Bilibili Evolved, you will need to re-select this option in order to update the theme color.
@@ -439,8 +444,14 @@ settings:
   group_player: Player
   comment_settings: Comments
   block_comment_section: Hide the comment section
+  bilibili_api_based_settings: bilibili API-based Settings (may require login)
   show_comment_ip_location: Show IP location of comments
   show_comment_ip_location_desc: Only shown for comments that bilibili returns an IP location for, which may not happen when you're not logged in.
+  bili_translation: bilibili translation (experimental)
+  bili_translation_opt:
+    original: Original
+    zh_hant: Traditional Chinese
+    en: English
 
   show_comment_gender: Show gender
   comment_translate: Comment translation
@@ -546,6 +557,8 @@ topbar:
   watch_later: Watch Later
   creative_center: Creative Center
   upload: Upload
+  live_following: Live Following
+  start_streaming: Go Live
   logo_dropdown:
     anime: Anime
     movies: Movies
@@ -595,6 +608,22 @@ topbar:
     comic_con_and_goods: Comic Con & Goods
     manga: Manga
     game_competitions: Game Competitions
+  live_dropdown:
+    back_to_main: Main Site
+    live_rank: Live Ranking
+    online_games: Online Games
+    mobile_games: Mobile Games
+    standalone_games: Standalone Games
+    vtubers: VTubers
+    entertainment: Entertainment
+    radio: Radio
+    esports: Esports
+    chat_room: Chat Room
+    life: Life
+    knowledge: Knowledge
+    help_play: Help Me Play
+    interactive: Interactive
+    shopping: Shopping
   user_dropdown:
     money: 'Money: '
     b_coins: 'B-coins: '
@@ -648,6 +677,7 @@ dock:
 video_card:
   operation:
     not_interested: Not Interested
+    not_interested_in_uploader: Not Interested in This Uploader
     open_in_new_tab: Open in New Tab
     open_in_new_window: Open in New Window
     open_in_current_tab: Open in Current Tab

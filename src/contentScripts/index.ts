@@ -4,9 +4,11 @@ import '~/styles'
 import '~/ambientlight/content.scss'
 import 'uno.css'
 
+import { createPinia, setActivePinia } from 'pinia'
 import { createApp } from 'vue'
 
 import { useDark } from '~/composables/useDark'
+import { SCROLL_LOCK_ATTRIBUTE } from '~/composables/useDocumentScrollLock'
 import { BEWLY_MOUNTED } from '~/constants/globalEvents'
 import { settings } from '~/logic'
 import { setupAmbilight } from '~/logic/ambilight'
@@ -30,14 +32,21 @@ import { setupVideoPageDanmakuCount } from '~/logic/videoPageDanmakuCount'
 import { setupVideoPageRecommendationFilter } from '~/logic/videoPageRecommendationFilter'
 import { setupVideoPageRelateFilter } from '~/logic/videoPageRelateFilter'
 import { setupWebFullscreenMemory } from '~/logic/webFullscreenMemory'
+import { useWallpaperStore } from '~/stores/wallpaperStore'
 import BEWLY_CSS from '~/styles/bewly.css?raw'
 import RESET_BEWLY_CSS from '~/styles/reset.css?raw'
+import { syncBiliSite } from '~/utils/biliSite'
 import { runWhenIdle } from '~/utils/lazyLoad'
-import { compareVersions, injectCSS, isHomePage, isInIframe, isLiveRoomPage, isNotificationPage, isVideoOrBangumiPage } from '~/utils/main'
+import { compareVersions, injectCSS, isHomePage, isInIframe, isLivePage, isLiveRoomPage, isNotificationPage, isVideoOrBangumiPage, stripBiliLangPrefix } from '~/utils/main'
 import { SVG_ICONS } from '~/utils/svgIcons'
 
 import { version } from '../../package.json'
+import { setupBiliTranslation } from './biliTranslation'
+import { setupFonts } from './fonts'
 import App from './views/App.vue'
+
+const pinia = createPinia()
+setActivePinia(pinia)
 
 const isFirefox: boolean = /Firefox/i.test(navigator.userAgent)
 
@@ -52,7 +61,13 @@ if (isFirefox) {
   window.clearTimeout = window.clearTimeout.bind(window)
 }
 
-const currentUrl = document.URL
+// 让B站固定使用中国大陆站点，必要时跳回中国大陆站点的页面
+if (!isInIframe())
+  syncBiliSite()
+
+settings.ready.then(setupBiliTranslation)
+
+const currentUrl = stripBiliLangPrefix(document.URL)
 
 function isFansMedalWallPage(): boolean {
   return /https?:\/\/live\.bilibili\.com\/p\/html\/live-fansmedal-wall.*/.test(currentUrl)
@@ -149,13 +164,25 @@ let beforeLoadedStyleEl: HTMLStyleElement | undefined
 
 const isStylesOnlyPage = isFansMedalWallPage()
 
-// 直播间是个例外：它是 B 站自己的页面，BewlyBewly 既不改它的样子、也不接管它，只有那几个开关
-// （净化浮窗、水印、默认原画）在这里落地。所以它走单独一条路，进不去下面那个大分支。
 if (isLiveRoomPage())
   setupLiveRoom()
 
 // 直播首页的预览暂停与页面形态无关（原版首页的预览同样会自动播放），在受支持分支之外单独跑
 setupLiveHomepagePreview()
+
+if (isSupportedPages() || isSupportedIframePages())
+  settings.ready.then(setupFonts)
+
+function preloadWallpapers() {
+  if (!isHomePage() && !(isVideoOrBangumiPage() && settings.value.showVideoPageBackground))
+    return
+  const wallpaper = useWallpaperStore()
+  wallpaper.resolve(settings.value.wallpaper)
+  wallpaper.resolve(settings.value.searchPageWallpaper)
+}
+
+if (isSupportedPages())
+  settings.ready.then(preloadWallpapers)
 
 if (isSupportedPages() || isSupportedIframePages() || isStylesOnlyPage) {
   if (settings.value.adaptToOtherPageStyles)
@@ -286,6 +313,42 @@ window.addEventListener(BEWLY_MOUNTED, () => {
 // see: https://github.com/BewlyBewly/BewlyBewly/issues/967
 const removeOriginalTopBar = injectCSS(`.bili-header, #biliMainHeader { visibility: hidden !important; }`)
 
+const isLive = !isInIframe() && isLivePage(currentUrl)
+
+if (isLive) {
+  document.documentElement.classList.add('livePage', 'remove-top-bar')
+  const stopPaintingCanvas = paintActivityPageCanvas()
+
+  settings.ready.then(() => {
+    if (settings.value.enableLiveTopBar) {
+      useDark()
+      setupFonts()
+      return
+    }
+    document.documentElement.classList.remove('livePage', 'remove-top-bar')
+    stopPaintingCanvas()
+    removeOriginalTopBar.remove()
+  })
+}
+
+function paintActivityPageCanvas() {
+  const root = document.documentElement
+  const observer = new MutationObserver(() => {
+    const page = document.querySelector<HTMLElement>('[data-cy="EvaPage"]')
+    if (!page)
+      return
+    root.style.backgroundColor = page.style.backgroundColor
+    observer.disconnect()
+  })
+  observer.observe(root, { childList: true, subtree: true })
+  document.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true })
+
+  return () => {
+    observer.disconnect()
+    root.style.removeProperty('background-color')
+  }
+}
+
 async function onDOMLoaded() {
   let originalTopBar: HTMLElement | null = null
 
@@ -305,6 +368,10 @@ async function onDOMLoaded() {
         .bili-header {
           position: fixed !important;
           inset: 0 0 auto;
+          z-index: 1001 !important;
+        }
+        .remove-top-bar .bili-header {
+          visibility: hidden !important;
         }
         .bili-header .bili-header__bar {
           position: fixed !important;
@@ -333,7 +400,10 @@ async function onDOMLoaded() {
     window.addEventListener(BEWLY_MOUNTED, initBodyOverlayScrollbars, { once: true })
   }
 
-  if (isSupportedPages() || isSupportedIframePages()) {
+  if (isLive)
+    await settings.ready
+
+  if (isSupportedPages() || isSupportedIframePages() || (isLive && settings.value.enableLiveTopBar)) {
     // Then inject the app
     if (isHomePage()) {
       injectApp()
@@ -344,13 +414,18 @@ async function onDOMLoaded() {
   }
 
   // Reset the original Bilibili top bar display style
-  if (removeOriginalTopBar)
-    document.documentElement.removeChild(removeOriginalTopBar)
+  removeOriginalTopBar.remove()
 }
 
 async function initBodyOverlayScrollbars() {
   const { OverlayScrollbars } = await import('overlayscrollbars')
-  OverlayScrollbars(document.body, {})
+  const instance = OverlayScrollbars(document.body, {})
+  const root = document.documentElement
+  const syncScrollbarVisibility = () => instance.options({
+    scrollbars: { visibility: root.hasAttribute(SCROLL_LOCK_ATTRIBUTE) ? 'hidden' : 'auto' },
+  })
+  new MutationObserver(syncScrollbarVisibility).observe(root, { attributeFilter: [SCROLL_LOCK_ATTRIBUTE] })
+  syncScrollbarVisibility()
 }
 
 if (document.readyState !== 'loading')
@@ -402,7 +477,7 @@ function injectApp() {
   const styleEl = document.createElement('link')
   // Fix #69 https://github.com/hakadao/BewlyBewly/issues/69
   // https://medium.com/@emilio_martinez/shadow-dom-open-vs-closed-1a8cf286088a - open shadow dom
-  const shadowDOM = container.attachShadow?.({ mode: 'open' }) || container
+  const shadowDOM = container.attachShadow({ mode: 'open' })
   const resetStyleEl = document.createElement('style')
   resetStyleEl.textContent = `${RESET_BEWLY_CSS}`
   const bewlyStyleEl = document.createElement('style')
@@ -448,7 +523,7 @@ function injectApp() {
   document.body.appendChild(container)
 
   const app = createApp(App)
-  setupApp(app)
+  setupApp(app, pinia)
   app.mount(root)
 }
 
@@ -572,7 +647,6 @@ export function injectBottomCommentStyle() {
       div.bili-comments-bottom-fixed-wrapper > div {
         background-color: rgba(255, 255, 255, 0) !important;
         backdrop-filter: blur(12px) saturate(120%);
-        -webkit-backdrop-filter: blur(12px) saturate(120%);
         border-top-color: rgba(255, 255, 255, 0.22) !important;
       }
     `

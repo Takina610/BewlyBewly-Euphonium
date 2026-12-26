@@ -1,9 +1,27 @@
 <script lang="ts" setup>
+import { useI18n } from 'vue-i18n'
+
 import { settings } from '~/logic'
+import { BILI_TRANSLATION_LANGS } from '~/utils/biliTranslation'
 
 import KeywordTable from '../components/KeywordTable.vue'
 import SettingsItem from '../components/SettingsItem.vue'
 import SettingsItemGroup from '../components/SettingsItemGroup.vue'
+
+const { t } = useI18n()
+
+const biliTranslationOptions = computed(() => {
+  return [
+    {
+      label: t('settings.bili_translation_opt.original'),
+      value: 'original',
+    },
+    ...BILI_TRANSLATION_LANGS.map(lang => ({
+      label: t(`settings.bili_translation_opt.${lang.replace('-', '_').toLowerCase()}`),
+      value: lang,
+    })),
+  ]
+})
 </script>
 
 <template>
@@ -56,6 +74,18 @@ import SettingsItemGroup from '../components/SettingsItemGroup.vue'
         </SettingsItem>
         <SettingsItem :title="$t('settings.comment_translate')">
           <Radio v-model="settings.commentTranslateEnabled" />
+        </SettingsItem>
+      </SettingsItemGroup>
+    </SettingsItemGroup>
+
+    <SettingsItemGroup :title="$t('settings.bilibili_api_based_settings')">
+      <SettingsItemGroup>
+        <SettingsItem :title="$t('settings.bili_translation')">
+          <Select
+            v-model="settings.biliTranslation"
+            :options="biliTranslationOptions"
+            w="full"
+          />
         </SettingsItem>
       </SettingsItemGroup>
     </SettingsItemGroup>

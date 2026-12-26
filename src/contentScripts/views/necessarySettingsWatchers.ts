@@ -2,10 +2,14 @@ import { useI18n } from 'vue-i18n'
 
 import { LanguageType } from '~/enums/appEnums'
 import { accessKey, settings } from '~/logic'
-import { getUserID, injectCSS } from '~/utils/main'
+import { useSessionStore } from '~/stores/sessionStore'
+import { injectCSS, isLivePage } from '~/utils/main'
+
+import { buildDanmakuFontCSS } from '../fonts'
 
 export function setupNecessarySettingsWatchers() {
   const { locale } = useI18n()
+  const session = useSessionStore()
 
   watch(
     () => settings.value.language,
@@ -32,90 +36,27 @@ export function setupNecessarySettingsWatchers() {
       }
 
       locale.value = settings.value.language
-
-      if (locale.value === LanguageType.Mandarin_CN) {
-        document.documentElement.lang = 'zh-CN'
-      }
-      else if (locale.value === LanguageType.Mandarin_TW) {
-        document.documentElement.lang = 'zh-TW'
-      }
-      else if (locale.value === LanguageType.Cantonese) {
-        document.documentElement.lang = 'zh-HK'
-      }
-      else {
-        document.documentElement.lang = 'en'
-      }
-    },
-    { immediate: true },
-  )
-
-  watch(
-    [() => settings.value.customizeFont, () => settings.value.fontFamily],
-    () => {
-      // Set the default font family
-      if ((settings.value.customizeFont === 'default'
-        || settings.value.customizeFont === 'recommend'
-        || settings.value.customizeFont === 'recommend-new')
-      && !settings.value.fontFamily) {
-        settings.value.fontFamily = `-apple-system, BlinkMacSystemFont, "Segoe UI", "Adwaita Sans", "Noto Sans", "Roboto Flex", Roboto, Cantarell, sans-serif, ui-sans-serif, system-ui, "Apple Color Emoji", "Twemoji Mozilla", "Noto Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", emoji`
-      }
-
-      if (settings.value.customizeFont === 'recommend') {
-        document.documentElement.style.setProperty('--bew-font-family', 'var(--bew-fonts-recommend)')
-      }
-
-      if (settings.value.customizeFont === 'recommend-new') {
-        document.documentElement.style.setProperty('--bew-font-family', 'var(--bew-fonts-recommend-new)')
-      }
-
-      if (settings.value.customizeFont === 'custom') {
-        document.documentElement.style.setProperty('--bew-font-family', settings.value.fontFamily)
-      }
-
-      if (settings.value.customizeFont !== 'custom'
-        && settings.value.customizeFont !== 'recommend'
-        && settings.value.customizeFont !== 'recommend-new') {
-        document.documentElement.style.removeProperty('--bew-font-family')
-      }
     },
     { immediate: true },
   )
 
   let danmakuFontStyleEl: HTMLStyleElement | null = null
   watch(
-    [() => settings.value.danmakuFont, () => settings.value.danmakuFontFamily],
+    [
+      () => settings.value.danmakuFont,
+      () => settings.value.danmakuFontFamily,
+      () => settings.value.adaptToOtherPageStyles,
+    ],
     () => {
-      let fallbackFontFamily = ''
-      if (locale.value === LanguageType.Mandarin_CN) {
-        fallbackFontFamily = 'var(--bew-fonts-mandarin-cn)'
-      }
-      else if (locale.value === LanguageType.Mandarin_TW) {
-        fallbackFontFamily = 'var(--bew-fonts-mandarin-tw)'
-      }
-      else if (locale.value === LanguageType.Cantonese) {
-        fallbackFontFamily = 'var(--bew-fonts-cantonese)'
-      }
-      else {
-        fallbackFontFamily = 'var(--bew-fonts-english)'
-      }
+      danmakuFontStyleEl?.remove()
+      danmakuFontStyleEl = null
 
-      if (settings.value.danmakuFont === 'override') {
-        danmakuFontStyleEl = injectCSS(`
-          .bewly-design .bili-danmaku-x-dm, .bili-danmaku-x-dm-vip, .bili-danmaku-x-high-text, .bpx-player-adv-dm-wrap pre  {
-            font-family: var(--bew-font-family), ${fallbackFontFamily} !important;
-          }
-        `)
-      }
-      else if (settings.value.danmakuFont === 'custom') {
-        danmakuFontStyleEl = injectCSS(`
-          .bewly-design .bili-danmaku-x-dm, .bili-danmaku-x-dm-vip, .bili-danmaku-x-high-text, .bpx-player-adv-dm-wrap pre {
-            font-family: ${settings.value.danmakuFontFamily}, ${fallbackFontFamily} !important;
-          }
-        `)
-      }
-      else if (settings.value.danmakuFont === 'default') {
-        danmakuFontStyleEl?.remove()
-      }
+      if (!settings.value.adaptToOtherPageStyles || isLivePage())
+        return
+
+      const css = buildDanmakuFontCSS(settings.value.danmakuFont, settings.value.danmakuFontFamily)
+      if (css)
+        danmakuFontStyleEl = injectCSS(css)
     },
     { immediate: true },
   )
@@ -272,7 +213,7 @@ export function setupNecessarySettingsWatchers() {
     () => accessKey.value,
     () => {
       // Clear accessKey if not logged in
-      if (!getUserID())
+      if (!session.userID)
         accessKey.value = ''
     },
     { immediate: true },
@@ -302,7 +243,7 @@ export function setupNecessarySettingsWatchers() {
   watch(
     () => settings.value.adaptToOtherPageStyles,
     () => {
-      if (settings.value.adaptToOtherPageStyles)
+      if (settings.value.adaptToOtherPageStyles && !isLivePage())
         document.documentElement.classList.add('bewly-design')
       else
         document.documentElement.classList.remove('bewly-design')
